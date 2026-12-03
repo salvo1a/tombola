@@ -2,6 +2,99 @@ const socket = io();
 
 const MAX_NAME_LENGTH = 20;
 
+const TOMBOLA_MEANINGS = {
+    1: "L'Italia",
+    2: "'A criatura",
+    3: "'A jatta",
+    4: "'O puorco",
+    5: "'A mano",
+    6: "Chella che guarda 'nterra",
+    7: "'A scuppetta",
+    8: "'A maronna",
+    9: "'A figliata",
+    10: "'E fasule",
+    11: "'E surice",
+    12: "'E surdate",
+    13: "Sant' Antonio",
+    14: "'O mbriaco",
+    15: "'O guaglione",
+    16: "'O culo",
+    17: "'A disgrazia",
+    18: "'O sanghe",
+    19: "'A resata",
+    20: "'A festa",
+    21: "'A femmena annura",
+    22: "'O pazzo",
+    23: "'O scemo",
+    24: "'E gguardie",
+    25: "Natale",
+    26: "Nanninella",
+    27: "'O cantero",
+    28: "'E zzizze",
+    29: "'O pate d''e criature",
+    30: "'E palle d'o tenente",
+    31: "'O padrone 'e casa",
+    32: "'O capitone",
+    33: "Ll'anne 'e Cristo",
+    34: "'A capa",
+    35: "L'aucielluzzo",
+    36: "'E castagnelle",
+    37: "'O monaco",
+    38: "'E mmazzate",
+    39: "'A funa 'nganna",
+    40: "'A paposcia",
+    41: "'O curtiello",
+    42: "'O ccafè",
+    43: "'A femmena 'ncopp' 'o balcone",
+    44: "'E ccancelle",
+    45: "'O vino",
+    46: "'E denare",
+    47: "'O muorto",
+    48: "'O muorto che parla",
+    49: "'O piezzo 'e carne",
+    50: "'O ppane",
+    51: "'O ciardino",
+    52: "'A mamma",
+    53: "'O viecchio",
+    54: "'O cappiello",
+    55: "'A museca",
+    56: "'A caruta",
+    57: "'O scartellato",
+    58: "'O paccotto",
+    59: "'E pile",
+    60: "Se lamenta",
+    61: "'O cacciatore",
+    62: "'O muorto acciso",
+    63: "'A sposa",
+    64: "'A sciammeria",
+    65: "'O chianto",
+    66: "'E ddoie zetelle",
+    67: "'O totano int' 'a chitarra",
+    68: "'A zuppa cotta",
+    69: "Sott' 'e 'ncoppo",
+    70: "'O palazzo",
+    71: "L'ommo 'e merda",
+    72: "'A meraviglia",
+    73: "'O spitale",
+    74: "'A rotta",
+    75: "Pullecenella",
+    76: "'A funtana",
+    77: "'E diavule",
+    78: "'A bella figliola",
+    79: "'O mariuolo",
+    80: "'A vocca",
+    81: "'E sciure",
+    82: "'A tavula 'mbandita",
+    83: "'O maletiempo",
+    84: "'A cchiesa",
+    85: "Ll'aneme 'o priatorio",
+    86: "'A puteca",
+    87: "'E perucchie",
+    88: "'E casecavalle",
+    89: "'A vecchia",
+    90: "'A paura"
+};
+
 // Schermate
 const menuContainer = document.getElementById('menu-container');
 const homeScreen = document.getElementById('home-screen');
@@ -46,6 +139,7 @@ const playerCardsGrid = document.getElementById('player-cards-grid');
 
 // Modali e Banner
 const winBanner = document.getElementById('win-banner');
+const numberBanner = document.getElementById('number-banner');
 const prizesModal = document.getElementById('prizes-modal');
 const prizesTableBody = document.getElementById('prizes-table-body');
 const btnOpenPrizesHost = document.getElementById('btn-open-prizes-host');
@@ -61,6 +155,60 @@ let isHost = false;
 let currentHostName = '';
 let currentPlayerToken = '';
 let isLeavingManually = false;
+let isGameOverClient = false;
+let allExtractedClient = [];
+let pendingHostNumberClient = null;
+let winTimeout = null;
+let numberTimeout = null;
+
+function syncBannerPositions() {
+    if (!numberBanner) return;
+    const winVisible = winBanner && !winBanner.classList.contains('hidden');
+    numberBanner.style.top = winVisible ? '78px' : '20px';
+}
+
+function showWinBanner(text, duration = 5000) {
+    if (!winBanner) return;
+    winBanner.textContent = text;
+    winBanner.classList.remove('hidden');
+    syncBannerPositions();
+    if (winTimeout) clearTimeout(winTimeout);
+    winTimeout = setTimeout(() => {
+        winBanner.classList.add('hidden');
+        syncBannerPositions();
+    }, duration);
+}
+
+function showNumberBanner(num, duration = 4500) {
+    if (!numberBanner) return;
+    const phrase = TOMBOLA_MEANINGS[num] || '';
+    numberBanner.textContent = phrase ? `${num}. ${phrase}` : `${num}`;
+    numberBanner.classList.remove('hidden');
+    syncBannerPositions();
+    if (numberTimeout) clearTimeout(numberTimeout);
+    numberTimeout = setTimeout(() => {
+        numberBanner.classList.add('hidden');
+    }, duration);
+}
+
+function setHostExtractState(blockedNumber) {
+    pendingHostNumberClient = blockedNumber;
+    if (!btnExtract) return;
+
+    if (isGameOverClient) {
+        btnExtract.disabled = true;
+        btnExtract.textContent = 'Partita Terminata';
+        return;
+    }
+
+    if (blockedNumber !== null && blockedNumber !== undefined) {
+        btnExtract.disabled = true;
+        btnExtract.textContent = `Segna il ${blockedNumber} sul tabellone`;
+    } else {
+        btnExtract.disabled = false;
+        btnExtract.textContent = 'Estrai Numero';
+    }
+}
 
 function showMenuScreen(screen) {
     menuContainer.classList.remove('hidden');
@@ -71,12 +219,13 @@ function showMenuScreen(screen) {
 }
 
 function updateUrl(pin, role = '') {
-    const newUrl = `${window.location.pathname}?pin=${pin}${role ? '&role=' + role : ''}`;
-    window.history.pushState({ pin }, '', newUrl);
+    const newUrl = `${window.location.pathname}?pin=${encodeURIComponent(pin)}${role ? '&role=' + encodeURIComponent(role) : ''}`;
+    window.history.pushState({ pin, role }, '', newUrl);
 }
 
 function clearSession() {
     isLeavingManually = true;
+    isGameOverClient = false;
     if (currentPin) {
         sessionStorage.removeItem(`tombola_player_${currentPin}`);
         sessionStorage.removeItem(`tombola_host_${currentPin}`);
@@ -84,6 +233,8 @@ function clearSession() {
     currentPin = '';
     isHost = false;
     currentPlayerToken = '';
+    allExtractedClient = [];
+    setHostExtractState(null);
     window.history.pushState({}, '', window.location.pathname);
 }
 
@@ -127,7 +278,7 @@ function renderPrizesTable(tbody, allPrizes) {
     });
 }
 
-function renderHostBoard(hostBoards, extractedNumbers = []) {
+function renderHostBoard(hostBoards, extractedNumbers = [], pendingNum = null) {
     menuContainer.classList.add('hidden');
     playerGameScreen.classList.add('hidden');
     hostGameScreen.classList.remove('hidden');
@@ -142,15 +293,32 @@ function renderHostBoard(hostBoards, extractedNumbers = []) {
             row.forEach(num => {
                 const cell = document.createElement('div');
                 cell.className = 'board-cell';
-                if (extractedSet.has(num)) cell.classList.add('extracted');
                 cell.dataset.num = num;
                 cell.textContent = num;
+
+                if (num === pendingNum && !isGameOverClient) {
+                    cell.classList.add('pending-mark');
+                } else if (extractedSet.has(num)) {
+                    cell.classList.add('extracted');
+                }
+
+                cell.addEventListener('click', () => {
+                    if (isGameOverClient || (gameoverModal && !gameoverModal.classList.contains('hidden'))) return;
+                    if (pendingHostNumberClient === num) {
+                        cell.classList.remove('pending-mark');
+                        cell.classList.add('extracted');
+                        setHostExtractState(null);
+                        socket.emit('hostMarkNumber', { pin: currentPin, number: num });
+                    }
+                });
+
                 qDiv.appendChild(cell);
             });
         });
         hostBoardGrid.appendChild(qDiv);
     });
 
+    setHostExtractState(pendingNum);
     renderTopBar(extractedNumbers);
 }
 
@@ -178,14 +346,14 @@ function renderPlayerCards(cards, markedNumbers = [], extractedNumbers = [], cur
 
                     if (markedSet.has(num)) {
                         cell.classList.add('marked');
-                    } else if (num === currentNumber) {
+                    } else if (num === currentNumber && !isGameOverClient) {
                         cell.classList.add('flash');
                     } else if (extractedSet.has(num)) {
                         cell.classList.add('can-mark');
                     }
 
                     cell.addEventListener('click', () => {
-                        if (gameoverModal && !gameoverModal.classList.contains('hidden')) return;
+                        if (isGameOverClient || (gameoverModal && !gameoverModal.classList.contains('hidden'))) return;
                         if (cell.classList.contains('flash') || cell.classList.contains('can-mark')) {
                             if (!cell.classList.contains('marked')) {
                                 cell.classList.remove('flash', 'can-mark');
@@ -254,6 +422,7 @@ socket.on('createRoomError', (msg) => {
 socket.on('roomCreated', ({ pin, hostName }) => {
     currentPin = pin;
     isHost = true;
+    isGameOverClient = false;
     if (hostName) currentHostName = hostName;
     sessionStorage.setItem(`tombola_host_${pin}`, currentHostName);
     updateUrl(pin, 'host');
@@ -277,6 +446,12 @@ btnBackHome.addEventListener('click', () => {
 });
 
 btnBackJoin.addEventListener('click', () => {
+    if (currentPin) {
+        sessionStorage.removeItem(`tombola_player_${currentPin}`);
+    }
+    currentPin = '';
+    currentPlayerToken = '';
+    window.history.pushState({}, '', window.location.pathname);
     showMenuScreen(joinScreen);
 });
 
@@ -302,14 +477,21 @@ socket.on('pinCheckResult', (data) => {
 
 btnJoinRoom.addEventListener('click', () => {
     const name = inputName.value.trim().slice(0, MAX_NAME_LENGTH);
-    const cardsCount = inputCards.value;
-    if (!name) return alert('Inserisci un nome valido (massimo 20 caratteri)!');
+    const parsedCards = parseInt(inputCards.value, 10);
+    const cardsCount = Number.isNaN(parsedCards) ? 1 : Math.min(Math.max(parsedCards, 1), 6);
+    inputCards.value = cardsCount;
+
+    if (!name) {
+        showWinBanner('Inserisci un nome valido (massimo 20 caratteri)!', 3000);
+        return;
+    }
     socket.emit('joinRoom', { pin: currentPin, name, cardsCount });
 });
 
 socket.on('joinedRoom', ({ pin, playerToken }) => {
     currentPin = pin;
     isHost = false;
+    isGameOverClient = false;
     if (playerToken) {
         currentPlayerToken = playerToken;
         sessionStorage.setItem(`tombola_player_${pin}`, playerToken);
@@ -336,8 +518,11 @@ btnStartGame.addEventListener('click', () => {
     socket.emit('startGame', currentPin);
 });
 
-socket.on('gameStartedHost', ({ hostBoards, extractedNumbers = [], allPrizes, gameOver }) => {
-    renderHostBoard(hostBoards, extractedNumbers);
+socket.on('gameStartedHost', ({ hostBoards, extractedNumbers = [], pendingHostNumber = null, allPrizes, gameOver }) => {
+    isHost = true;
+    isGameOverClient = Boolean(gameOver);
+    allExtractedClient = [...extractedNumbers];
+    renderHostBoard(hostBoards, allExtractedClient, pendingHostNumber);
     if (allPrizes) renderPrizesTable(prizesTableBody, allPrizes);
     if (gameOver) {
         renderPrizesTable(gameoverTableBody, allPrizes);
@@ -347,13 +532,17 @@ socket.on('gameStartedHost', ({ hostBoards, extractedNumbers = [], allPrizes, ga
 
 socket.on('gameStartedPlayer', ({ cards, extractedNumbers = [], allPrizes }) => {
     isHost = false;
-    renderPlayerCards(cards, [], extractedNumbers, null);
+    isGameOverClient = false;
+    allExtractedClient = [...extractedNumbers];
+    renderPlayerCards(cards, [], allExtractedClient, null);
     if (allPrizes) renderPrizesTable(prizesTableBody, allPrizes);
 });
 
 socket.on('restorePlayerGame', ({ cards, markedNumbers, extractedNumbers, currentNumber, allPrizes, gameOver }) => {
     isHost = false;
-    renderPlayerCards(cards, markedNumbers, extractedNumbers, currentNumber);
+    isGameOverClient = Boolean(gameOver);
+    allExtractedClient = [...extractedNumbers];
+    renderPlayerCards(cards, markedNumbers, allExtractedClient, currentNumber);
     if (allPrizes) renderPrizesTable(prizesTableBody, allPrizes);
     if (gameOver) {
         renderPrizesTable(gameoverTableBody, allPrizes);
@@ -362,24 +551,37 @@ socket.on('restorePlayerGame', ({ cards, markedNumbers, extractedNumbers, curren
 });
 
 btnExtract.addEventListener('click', () => {
+    if (isGameOverClient) return;
+    if (pendingHostNumberClient !== null) {
+        showWinBanner(`Devi prima cliccare il numero ${pendingHostNumberClient} sul tabellone!`, 3000);
+        return;
+    }
     socket.emit('extractNumber', currentPin);
 });
 
-let allExtractedClient = [];
+socket.on('hostMustMarkNumber', (num) => {
+    setHostExtractState(num);
+    showWinBanner(`Devi prima cliccare il numero ${num} sul tabellone!`, 3000);
+});
 
 socket.on('numberExtracted', ({ number, totalExtracted }) => {
-    if (!allExtractedClient.includes(number)) {
+    if (isGameOverClient) return;
+
+    if (totalExtracted === 1) {
+        allExtractedClient = [number];
+    } else if (!allExtractedClient.includes(number)) {
         allExtractedClient.push(number);
     }
     renderTopBar(allExtractedClient);
-    if (totalExtracted === 1 && allExtractedClient.length > 1) {
-        allExtractedClient = [number];
-        renderTopBar(allExtractedClient);
-    }
+    showNumberBanner(number);
 
     if (isHost) {
+        setHostExtractState(number);
         const cell = hostBoardGrid.querySelector(`.board-cell[data-num="${number}"]`);
-        if (cell) cell.classList.add('extracted');
+        if (cell) {
+            cell.classList.remove('extracted');
+            cell.classList.add('pending-mark');
+        }
     } else {
         document.querySelectorAll('.card-cell.flash').forEach(el => {
             el.classList.remove('flash');
@@ -394,15 +596,33 @@ socket.on('numberExtracted', ({ number, totalExtracted }) => {
     }
 });
 
-socket.on('prizeWon', ({ winData, allPrizes }) => {
-    winBanner.textContent = `${winData.winner} ha fatto ${winData.prize}! (al ${winData.atExtraction}° numero)`;
-    winBanner.classList.remove('hidden');
-    setTimeout(() => winBanner.classList.add('hidden'), 5000);
+socket.on('hostNumberMarked', ({ number }) => {
+    if (!isHost) return;
+    setHostExtractState(null);
+    const cell = hostBoardGrid.querySelector(`.board-cell[data-num="${number}"]`);
+    if (cell) {
+        cell.classList.remove('pending-mark');
+        cell.classList.add('extracted');
+    }
+});
 
+socket.on('prizeWon', ({ winData, allPrizes }) => {
+    showWinBanner(`${winData.winner} ha fatto ${winData.prize}! (al ${winData.atExtraction}° numero)`, 5000);
     renderPrizesTable(prizesTableBody, allPrizes);
 });
 
 socket.on('gameOver', ({ allPrizes }) => {
+    isGameOverClient = true;
+    pendingHostNumberClient = null;
+    setHostExtractState(null);
+    document.querySelectorAll('.card-cell.flash').forEach(el => {
+        el.classList.remove('flash');
+        el.classList.add('can-mark');
+    });
+    document.querySelectorAll('.board-cell.pending-mark').forEach(el => {
+        el.classList.remove('pending-mark');
+        el.classList.add('extracted');
+    });
     renderPrizesTable(gameoverTableBody, allPrizes);
     gameoverModal.classList.remove('hidden');
 });
@@ -410,11 +630,10 @@ socket.on('gameOver', ({ allPrizes }) => {
 btnExitHome.addEventListener('click', () => {
     const pinToLeave = currentPin;
     const tokenToLeave = currentPlayerToken;
+    clearSession();
     socket.emit('leaveRoom', { pin: pinToLeave, playerToken: tokenToLeave });
     gameoverModal.classList.add('hidden');
     prizesModal.classList.add('hidden');
-    allExtractedClient = [];
-    clearSession();
     showMenuScreen(homeScreen);
 });
 
@@ -427,7 +646,7 @@ socket.on('roomClosed', (msg) => {
         isLeavingManually = false;
         return;
     }
-    alert(msg);
+    showWinBanner(msg, 4000);
     clearSession();
     showMenuScreen(homeScreen);
 });

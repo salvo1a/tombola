@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="pillGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bgGrad)" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.35" />
+
+  
+  <rect x="11" y="12" width="12" height="11" rx="3" fill="#334155" opacity="0.6" />
+  <rect x="26" y="12" width="12" height="11" rx="3" fill="#10b981" />
+  <rect x="41" y="12" width="12" height="11" rx="3" fill="#334155" opacity="0.6" />
+
+  <rect x="11" y="26" width="12" height="11" rx="3" fill="#f59e0b" />
+  <rect x="26" y="26" width="12" height="11" rx="3" fill="#334155" opacity="0.6" />
+  <rect x="41" y="26" width="12" height="11" rx="3" fill="#10b981" />
+
+  <rect x="11" y="40" width="12" height="11" rx="3" fill="#334155" opacity="0.6" />
+  <rect x="26" y="40" width="12" height="11" rx="3" fill="#334155" opacity="0.6" />
+
+  
+  <circle cx="44" cy="44" r="14" fill="url(#pillGrad)" stroke="#0f172a" stroke-width="2.5" />
+  <text x="44" y="48.5" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="900" fill="#0f172a" text-anchor="middle">30</text>
+</svg>

@@ -208,10 +208,10 @@ ul li:last-child { border-bottom: none; }
 /* --- TABELLONE HOST (2 colonne x 3 righe, grandi e spaziose) --- */
 .host-board-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr); /* 2 colonne */
-    grid-template-rows: repeat(3, 1fr);    /* 3 righe che si espandono */
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(3, 1fr);
     gap: 10px;
-    height: calc(100vh - 120px); /* Sfrutta tutta l'altezza verticale dello schermo */
+    height: calc(100vh - 120px);
     max-height: 800px;
 }
 
@@ -227,7 +227,7 @@ ul li:last-child { border-bottom: none; }
     padding: 10px;
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    grid-template-rows: repeat(3, 1fr); /* Si distribuisce uniformemente in altezza */
+    grid-template-rows: repeat(3, 1fr);
     gap: 6px;
     box-shadow: 0 6px 20px rgba(0,0,0,0.2);
 }
@@ -237,12 +237,13 @@ ul li:last-child { border-bottom: none; }
     justify-content: center;
     align-items: center;
     font-weight: 850;
-    font-size: 1.35rem; /* Numeri molto più grandi e leggibili */
+    font-size: 1.35rem;
     color: #94a3b8;
     border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: 8px;
     background: rgba(15, 23, 42, 0.5);
     transition: all 0.2s ease;
+    cursor: pointer;
 }
 
 .board-cell.extracted {
@@ -296,6 +297,13 @@ ul li:last-child { border-bottom: none; }
     transition: all 0.2s ease;
 }
 
+/* Numero estratto in turni precedenti ma non ancora segnato */
+.card-cell.number.can-mark {
+    background: rgba(56, 189, 248, 0.16);
+    color: #e0f2fe;
+    border-color: rgba(56, 189, 248, 0.45);
+}
+
 /* Casella che si illumina all'estrazione (Turno Corrente) */
 .card-cell.number.flash {
     background: #f59e0b;
@@ -322,18 +330,38 @@ ul li:last-child { border-bottom: none; }
 /* --- BANNER E MODALE --- */
 .win-banner {
     position: fixed;
-    top: 25px;
+    top: 20px;
     left: 50%;
     transform: translateX(-50%);
     background: #f59e0b;
     color: #0f172a;
-    padding: 14px 30px;
+    padding: 12px 26px;
     border-radius: 30px;
     font-weight: 800;
-    font-size: 1.1rem;
+    font-size: 1.05rem;
     box-shadow: 0 10px 25px rgba(245, 158, 11, 0.4);
+    z-index: 1001;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    text-align: center;
+    max-width: 92vw;
+}
+
+.number-banner {
+    position: fixed;
+    top: 78px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #6366f1;
+    color: #f8fafc;
+    padding: 10px 24px;
+    border-radius: 26px;
+    font-weight: 700;
+    font-size: 1rem;
+    box-shadow: 0 10px 24px rgba(99, 102, 241, 0.45);
     z-index: 1000;
-    border: 1px solid rgba(255,255,255,0.3);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    text-align: center;
+    max-width: 92vw;
 }
 
 .modal {
@@ -387,3 +415,18 @@ ul li:last-child { border-bottom: none; }
 }
 
 .prizes-table th { color: #94a3b8; font-weight: 600; }
+
+.board-cell.pending-mark {
+    background: #f59e0b;
+    color: #0f172a;
+    border-color: #fbbf24;
+    animation: pulseGlow 0.8s infinite alternate;
+    box-shadow: 0 0 15px rgba(245, 158, 11, 0.6);
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}

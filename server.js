@@ -17,6 +17,12 @@ function sanitizeName(name) {
     return name.trim().slice(0, MAX_NAME_LENGTH);
 }
 
+function clampCardsCount(count) {
+    const parsed = parseInt(count, 10);
+    if (Number.isNaN(parsed)) return 1;
+    return Math.min(Math.max(parsed, 1), 6);
+}
+
 function generateUniquePin() {
     let pin;
     do {
@@ -25,6 +31,7 @@ function generateUniquePin() {
     return pin;
 }
 
+// Genera i 6 quadranti fissi del tabellone dell'Host
 function generateHostBoards() {
     const boards = [];
     const startOffsets = [1, 6, 31, 36, 61, 66];
@@ -43,40 +50,111 @@ function generateHostBoards() {
     return boards;
 }
 
-function generatePlayerCard() {
+// Genera N cartelle (1-6) per un giocatore senza mai ripetere lo stesso numero tra le sue cartelle
+function generatePlayerCards(count) {
+    const numCards = clampCardsCount(count);
+
     while (true) {
-        const grid = Array.from({ length: 3 }, () => Array(9).fill(null));
-        const colCounts = Array(9).fill(0);
-
-        for (let r = 0; r < 3; r++) {
-            const cols = [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5).slice(0, 5);
-            cols.forEach(c => {
-                grid[r][c] = true;
-                colCounts[c]++;
-            });
-        }
-
-        if (colCounts.some(count => count === 0)) continue;
-
-        for (let c = 0; c < 9; c++) {
+        const colPools = Array.from({ length: 9 }, (_, c) => {
             const min = c === 0 ? 1 : c * 10;
             const max = c === 8 ? 90 : c * 10 + 9;
-            const pool = [];
-            for (let n = min; n <= max; n++) pool.push(n);
+            const nums = [];
+            for (let n = min; n <= max; n++) nums.push(n);
+            return nums.sort(() => Math.random() - 0.5);
+        });
 
-            const chosen = pool.sort(() => Math.random() - 0.5).slice(0, colCounts[c]).sort((a, b) => a - b);
-            let idx = 0;
-            for (let r = 0; r < 3; r++) {
-                if (grid[r][c] === true) {
-                    grid[r][c] = chosen[idx++];
+        const cards = [];
+        let possible = true;
+
+        for (let cardIdx = 0; cardIdx < numCards; cardIdx++) {
+            const grid = Array.from({ length: 3 }, () => Array(9).fill(null));
+            const colCounts = Array(9).fill(0);
+
+            if (numCards === 6 && cardIdx === 5) {
+                for (let c = 0; c < 9; c++) {
+                    colCounts[c] = colPools[c].length;
+                }
+                if (colCounts.reduce((a, b) => a + b, 0) !== 15 || colCounts.some(cnt => cnt < 1 || cnt > 3)) {
+                    possible = false;
+                    break;
+                }
+                const rowCounts = [0, 0, 0];
+                const colOrder = [0, 1, 2, 3, 4, 5, 6, 7, 8].sort((a, b) => colCounts[b] - colCounts[a]);
+                for (const c of colOrder) {
+                    const availableRows = [0, 1, 2]
+                        .filter(r => rowCounts[r] < 5)
+                        .sort((a, b) => rowCounts[a] - rowCounts[b] || Math.random() - 0.5);
+                    if (availableRows.length < colCounts[c]) {
+                        possible = false;
+                        break;
+                    }
+                    for (let k = 0; k < colCounts[c]; k++) {
+                        const r = availableRows[k];
+                        grid[r][c] = true;
+                        rowCounts[r]++;
+                    }
+                }
+                if (!possible) break;
+            } else {
+                let layoutFound = false;
+                for (let attempt = 0; attempt < 50; attempt++) {
+                    const tempGrid = Array.from({ length: 3 }, () => Array(9).fill(null));
+                    const tempCounts = Array(9).fill(0);
+
+                    for (let r = 0; r < 3; r++) {
+                        const validCols = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                            .filter(c => tempCounts[c] < colPools[c].length)
+                            .sort(() => Math.random() - 0.5)
+                            .slice(0, 5);
+                        validCols.forEach(c => {
+                            tempGrid[r][c] = true;
+                            tempCounts[c]++;
+                        });
+                    }
+
+                    const remainingCardsAfter = numCards - 1 - cardIdx;
+                    const validLayout = tempCounts.every((cnt, c) =>
+                        cnt >= 1 &&
+                        cnt <= colPools[c].length &&
+                        (colPools[c].length - cnt) >= remainingCardsAfter
+                    );
+
+                    if (validLayout) {
+                        for (let r = 0; r < 3; r++) grid[r] = [...tempGrid[r]];
+                        for (let c = 0; c < 9; c++) colCounts[c] = tempCounts[c];
+                        layoutFound = true;
+                        break;
+                    }
+                }
+
+                if (!layoutFound) {
+                    possible = false;
+                    break;
                 }
             }
+
+            for (let c = 0; c < 9; c++) {
+                const chosen = colPools[c].splice(0, colCounts[c]).sort((a, b) => a - b);
+                let idx = 0;
+                for (let r = 0; r < 3; r++) {
+                    if (grid[r][c] === true) {
+                        grid[r][c] = chosen[idx++];
+                    }
+                }
+            }
+
+            cards.push(grid);
         }
-        return grid;
+
+        if (possible && cards.length === numCards) {
+            return cards;
+        }
     }
 }
 
 function checkPrizes(room, boards, markedSet, winnerName) {
+    if (room.gameOver) return;
+
     const prizeOrder = ['ambo', 'terna', 'quaterna', 'cinquina', 'tombola'];
     const nextPrize = prizeOrder.find(p => !room.prizesWon[p]);
     if (!nextPrize) return;
@@ -124,6 +202,7 @@ function checkPrizes(room, boards, markedSet, winnerName) {
 
         if (nextPrize === 'tombola') {
             room.gameOver = true;
+            room.pendingHostNumber = null;
             io.to(room.pin).emit('gameOver', {
                 allPrizes: room.prizesWon
             });
@@ -157,6 +236,7 @@ io.on('connection', (socket) => {
             players: [],
             extractedNumbers: [],
             currentNumber: null,
+            pendingHostNumber: null,
             hostBoards: generateHostBoards(),
             prizesWon: { ambo: null, terna: null, quaterna: null, cinquina: null, tombola: null }
         };
@@ -182,6 +262,7 @@ io.on('connection', (socket) => {
                 socket.emit('gameStartedHost', {
                     hostBoards: room.hostBoards,
                     extractedNumbers: room.extractedNumbers,
+                    pendingHostNumber: room.pendingHostNumber,
                     allPrizes: room.prizesWon,
                     gameOver: room.gameOver
                 });
@@ -201,6 +282,7 @@ io.on('connection', (socket) => {
                 players: [],
                 extractedNumbers: [],
                 currentNumber: null,
+                pendingHostNumber: null,
                 hostBoards: generateHostBoards(),
                 prizesWon: { ambo: null, terna: null, quaterna: null, cinquina: null, tombola: null }
             };
@@ -266,7 +348,7 @@ io.on('connection', (socket) => {
             token: playerToken,
             id: socket.id,
             name: cleanName,
-            cardsCount: Math.min(Math.max(parseInt(cardsCount) || 1, 1), 6),
+            cardsCount: clampCardsCount(cardsCount),
             cards: [],
             markedNumbers: new Set(),
             disconnectTimeout: null
@@ -285,12 +367,11 @@ io.on('connection', (socket) => {
 
         room.gameStarted = true;
         room.gameOver = false;
+        room.pendingHostNumber = null;
 
         room.players.forEach(p => {
-            p.cards = [];
-            for (let i = 0; i < p.cardsCount; i++) {
-                p.cards.push(generatePlayerCard());
-            }
+            p.cards = generatePlayerCards(p.cardsCount);
+            p.markedNumbers = new Set();
             io.to(p.id).emit('gameStartedPlayer', {
                 cards: p.cards,
                 extractedNumbers: room.extractedNumbers,
@@ -301,6 +382,7 @@ io.on('connection', (socket) => {
         socket.emit('gameStartedHost', {
             hostBoards: room.hostBoards,
             extractedNumbers: room.extractedNumbers,
+            pendingHostNumber: room.pendingHostNumber,
             allPrizes: room.prizesWon,
             gameOver: room.gameOver
         });
@@ -310,6 +392,9 @@ io.on('connection', (socket) => {
     socket.on('extractNumber', (pin) => {
         const room = rooms[pin];
         if (!room || room.hostId !== socket.id || !room.gameStarted || room.gameOver) return;
+        if (room.pendingHostNumber !== null) {
+            return socket.emit('hostMustMarkNumber', room.pendingHostNumber);
+        }
         if (room.extractedNumbers.length >= 90 || room.prizesWon.tombola) return;
 
         let num;
@@ -319,12 +404,23 @@ io.on('connection', (socket) => {
 
         room.extractedNumbers.push(num);
         room.currentNumber = num;
+        room.pendingHostNumber = num;
 
         io.to(pin).emit('numberExtracted', {
             number: num,
             totalExtracted: room.extractedNumbers.length,
             lastSix: room.extractedNumbers.slice(-6).reverse()
         });
+    });
+
+    // 5b. HOST CLICCA LA CASELLA SUL TABELLONE
+    socket.on('hostMarkNumber', ({ pin, number }) => {
+        const room = rooms[pin];
+        if (!room || room.hostId !== socket.id || !room.gameStarted || room.gameOver) return;
+        if (room.pendingHostNumber !== number) return;
+
+        room.pendingHostNumber = null;
+        socket.emit('hostNumberMarked', { number });
 
         const hostSet = new Set(room.extractedNumbers);
         checkPrizes(room, room.hostBoards, hostSet, room.hostName);
@@ -341,10 +437,7 @@ io.on('connection', (socket) => {
         if (!room.extractedNumbers.includes(number)) return;
 
         player.markedNumbers.add(number);
-
-        if (number === room.currentNumber) {
-            checkPrizes(room, player.cards, player.markedNumbers, player.name);
-        }
+        checkPrizes(room, player.cards, player.markedNumbers, player.name);
     });
 
     // USCITA MANUALE DALLA PARTITA
