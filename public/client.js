@@ -143,6 +143,15 @@ const playerCount = document.getElementById('player-count');
 const eventBoardPicker = document.getElementById('event-board-picker');
 const selectBoardHolder = document.getElementById('select-board-holder');
 
+// Modale modifica nomi giocatori (solo evento)
+const btnOpenRenameModal = document.getElementById('btn-open-rename-modal');
+const renameModal = document.getElementById('rename-modal');
+const btnCloseRenameModal = document.getElementById('btn-close-rename-modal');
+const selectRenamePlayer = document.getElementById('select-rename-player');
+const inputRenamePlayer = document.getElementById('input-rename-player');
+const renameFeedback = document.getElementById('rename-feedback');
+const btnSavePlayerName = document.getElementById('btn-save-player-name');
+
 // Audio, neve e coriandoli evento
 const snowLayer = document.getElementById('snow-layer');
 const confettiLayer = document.getElementById('confetti-layer');
@@ -188,6 +197,7 @@ let isPlayerBoardHolder = false;
 let currentHostName = '';
 let currentHostToken = '';
 let currentPlayerToken = '';
+let lobbyPlayersCache = [];
 let isLeavingManually = false;
 let isGameOverClient = false;
 let confettiPlayedForGame = false;
@@ -199,6 +209,97 @@ let cooldownInterval = null;
 let winTimeout = null;
 let numberTimeout = null;
 let musicMuted = false;
+
+function populateRenameSelect(selectedToken = '') {
+    if (!selectRenamePlayer) return;
+    const prevValue = selectedToken || selectRenamePlayer.value;
+    selectRenamePlayer.innerHTML = '';
+
+    if (lobbyPlayersCache.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Nessun giocatore connesso';
+        selectRenamePlayer.appendChild(opt);
+        if (inputRenamePlayer) inputRenamePlayer.value = '';
+        return;
+    }
+
+    lobbyPlayersCache.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.token;
+        opt.textContent = p.name;
+        selectRenamePlayer.appendChild(opt);
+    });
+
+    const exists = lobbyPlayersCache.some(p => p.token === prevValue);
+    selectRenamePlayer.value = exists ? prevValue : lobbyPlayersCache[0].token;
+
+    const selectedPlayer = lobbyPlayersCache.find(p => p.token === selectRenamePlayer.value);
+    if (inputRenamePlayer) {
+        inputRenamePlayer.value = selectedPlayer ? selectedPlayer.name : '';
+    }
+}
+
+if (btnOpenRenameModal) {
+    btnOpenRenameModal.addEventListener('click', () => {
+        if (!isHost || !isEventRoom) return;
+        renameFeedback.textContent = '';
+        renameFeedback.style.color = '';
+        populateRenameSelect();
+        renameModal.classList.remove('hidden');
+    });
+}
+
+if (btnCloseRenameModal) {
+    btnCloseRenameModal.addEventListener('click', () => {
+        renameModal.classList.add('hidden');
+    });
+}
+
+if (selectRenamePlayer) {
+    selectRenamePlayer.addEventListener('change', () => {
+        renameFeedback.textContent = '';
+        const selectedPlayer = lobbyPlayersCache.find(p => p.token === selectRenamePlayer.value);
+        inputRenamePlayer.value = selectedPlayer ? selectedPlayer.name : '';
+    });
+}
+
+if (btnSavePlayerName) {
+    btnSavePlayerName.addEventListener('click', () => {
+        if (!isHost || !isEventRoom) return;
+        const playerToken = selectRenamePlayer.value;
+        const newName = inputRenamePlayer.value.trim().slice(0, MAX_NAME_LENGTH);
+
+        if (!playerToken) {
+            renameFeedback.style.color = '';
+            renameFeedback.textContent = 'Nessun giocatore selezionato.';
+            return;
+        }
+        if (!newName) {
+            renameFeedback.style.color = '';
+            renameFeedback.textContent = 'Inserisci un nome valido (max 20 caratteri).';
+            return;
+        }
+
+        socket.emit('renamePlayerEvent', {
+            pin: currentPin,
+            playerToken,
+            newName
+        });
+    });
+}
+
+socket.on('renamePlayerResult', ({ ok, message, playerToken, newName }) => {
+    if (!renameFeedback) return;
+    if (!ok) {
+        renameFeedback.style.color = '';
+        renameFeedback.textContent = message || 'Impossibile aggiornare il nome.';
+        return;
+    }
+    renameFeedback.style.color = '#10b981';
+    renameFeedback.textContent = `Nome aggiornato in "${newName}"!`;
+    populateRenameSelect(playerToken);
+});
 
 function clearConfetti() {
     if (confettiCleanupTimeout) {
@@ -455,9 +556,11 @@ function clearSession() {
     isGameOverClient = false;
     confettiPlayedForGame = false;
     isPlayerBoardHolder = false;
+    lobbyPlayersCache = [];
     eventCooldownUntilClient = 0;
     stopCooldownTimer();
     clearConfetti();
+    if (renameModal) renameModal.classList.add('hidden');
     if (currentPin) {
         sessionStorage.removeItem(`tombola_player_${currentPin}`);
         sessionStorage.removeItem(`tombola_host_${currentPin}`);
@@ -605,32 +708,37 @@ function renderHostBoard(
     boardHolderToken = null,
     cooldownRemainingMs = 0
 ) {
+    if (renameModal) renameModal.classList.add('hidden');
     menuContainer.classList.add('hidden');
     playerGameScreen.classList.add('hidden');
     hostGameScreen.classList.remove('hidden');
     updateEventLobbyAtmosphere();
 
-    const showBoardToCreator = !isEventRoom && !boardHolderToken;
+    const hostManagesBoard = !boardHolderToken;
 
-    if (showBoardToCreator) {
+    if (hostManagesBoard) {
         hostBoardGrid.classList.remove('hidden');
         populateBoardGrid(hostBoardGrid, hostBoards, extractedNumbers, pendingNum);
+        btnExtract.classList.remove('hidden');
     } else {
         hostBoardGrid.classList.add('hidden');
         hostBoardGrid.innerHTML = '';
+        if (isEventRoom) {
+            btnExtract.classList.add('hidden');
+        } else {
+            btnExtract.classList.remove('hidden');
+        }
     }
 
-    if (isEventRoom) {
-        btnExtract.classList.add('hidden');
+    if (isEventRoom && !hostManagesBoard && Array.isArray(hostCards) && hostCards.length > 0) {
         eventHostCardsSection.classList.remove('hidden');
         populateCardsGrid(eventHostCardsGrid, hostCards, hostMarkedNumbers, extractedNumbers, currentNumber);
     } else {
-        btnExtract.classList.remove('hidden');
         eventHostCardsSection.classList.add('hidden');
         eventHostCardsGrid.innerHTML = '';
     }
 
-    setExtractButtonsState(showBoardToCreator ? pendingNum : null, isEventRoom ? cooldownRemainingMs : 0);
+    setExtractButtonsState(hostManagesBoard ? pendingNum : null, isEventRoom ? cooldownRemainingMs : 0);
     renderTopBar(extractedNumbers);
 }
 
@@ -871,6 +979,7 @@ selectBoardHolder.addEventListener('change', () => {
 socket.on('updatePlayersList', (payload) => {
     const players = Array.isArray(payload) ? payload : (payload.players || []);
     const boardHolderToken = Array.isArray(payload) ? null : (payload.boardHolderToken || null);
+    lobbyPlayersCache = players;
 
     playersList.innerHTML = '';
     playerCount.textContent = players.length;
@@ -894,6 +1003,9 @@ socket.on('updatePlayersList', (payload) => {
     });
 
     selectBoardHolder.value = currentSelectVal;
+    if (renameModal && !renameModal.classList.contains('hidden')) {
+        populateRenameSelect();
+    }
 });
 
 // --- AVVIO E RIPRISTINO PARTITA ---

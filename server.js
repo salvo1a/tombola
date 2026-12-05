@@ -468,6 +468,36 @@ io.on('connection', (socket) => {
         emitLobbyUpdate(room);
     });
 
+    // MODIFICA NOME GIOCATORE IN MODALITÀ EVENTO (Solo creatore evento prima dell'avvio)
+    socket.on('renamePlayerEvent', ({ pin, playerToken, newName } = {}) => {
+        const room = rooms[pin];
+        if (!room || !room.isEvent || room.hostId !== socket.id || room.gameStarted) return;
+
+        const cleanName = sanitizeName(newName);
+        if (!cleanName) {
+            return socket.emit('renamePlayerResult', {
+                ok: false,
+                message: 'Inserisci un nome valido (max 20 caratteri).'
+            });
+        }
+
+        const player = room.players.find(p => p.token === playerToken);
+        if (!player) {
+            return socket.emit('renamePlayerResult', {
+                ok: false,
+                message: 'Giocatore non trovato.'
+            });
+        }
+
+        player.name = cleanName;
+        emitLobbyUpdate(room);
+        socket.emit('renamePlayerResult', {
+            ok: true,
+            playerToken,
+            newName: cleanName
+        });
+    });
+
     // 4. AVVIO PARTITA (Host / Creatore Evento)
     socket.on('startGame', (pin) => {
         const room = rooms[pin];
@@ -478,16 +508,20 @@ io.on('connection', (socket) => {
         room.pendingHostNumber = null;
         room.extractCooldownUntil = 0;
 
-        if (room.isEvent) {
-            room.hostCards = generatePlayerCards(1);
-            room.hostMarkedNumbers = new Set();
-        }
+        const hostManagesBoard = room.isEvent && !room.boardHolderToken;
+        room.hostCards = hostManagesBoard ? [] : (room.isEvent ? generatePlayerCards(1) : []);
+        room.hostMarkedNumbers = new Set();
 
         room.players.forEach(p => {
-            const count = room.isEvent ? 1 : p.cardsCount;
-            p.cards = generatePlayerCards(count);
-            p.markedNumbers = new Set();
             const hasBoard = room.isEvent && room.boardHolderToken === p.token;
+            if (room.isEvent && hasBoard) {
+                p.cards = [];
+            } else {
+                const count = room.isEvent ? 1 : p.cardsCount;
+                p.cards = generatePlayerCards(count);
+            }
+            p.markedNumbers = new Set();
+
             io.to(p.id).emit('gameStartedPlayer', {
                 isEvent: room.isEvent,
                 hasBoard,
@@ -502,8 +536,8 @@ io.on('connection', (socket) => {
             isEvent: room.isEvent,
             boardHolderToken: room.boardHolderToken,
             hostBoards: room.hostBoards,
-            hostCards: room.isEvent ? room.hostCards : [],
-            hostMarkedNumbers: room.isEvent ? Array.from(room.hostMarkedNumbers) : [],
+            hostCards: room.hostCards,
+            hostMarkedNumbers: Array.from(room.hostMarkedNumbers),
             currentNumber: room.currentNumber,
             extractedNumbers: room.extractedNumbers,
             pendingHostNumber: room.pendingHostNumber,

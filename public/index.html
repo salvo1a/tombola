@@ -80,6 +80,9 @@
                 <select id="select-board-holder" class="select-dark">
                     <option value="">Nessuno (gestisci tu)</option>
                 </select>
+                <button id="btn-open-rename-modal" type="button" class="btn secondary" style="width: 100%; font-size: 0.9rem; padding: 0.6rem;">
+                    Modifica nomi giocatori
+                </button>
             </div>
 
             <!-- Controllo audio evento nella lobby -->
@@ -140,6 +143,24 @@
             <div id="event-holder-board-grid" class="host-board-grid"></div>
         </div>
         <div id="player-cards-grid" class="player-cards-grid"></div>
+    </div>
+
+    <!-- MODALE MODIFICA NOMI GIOCATORI (SOLO MODALITÀ EVENTO) -->
+    <div id="rename-modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Modifica Nomi Giocatori</h2>
+                <button id="btn-close-rename-modal" class="close-btn">&times;</button>
+            </div>
+            <div class="screen" style="gap: 0.75rem;">
+                <label for="select-rename-player" class="label">Seleziona giocatore</label>
+                <select id="select-rename-player" class="select-dark"></select>
+                <label for="input-rename-player" class="label">Nuovo nome per il gioco</label>
+                <input type="text" id="input-rename-player" placeholder="Nuovo nome (max 20 caratteri)" maxlength="20" autocomplete="off">
+                <p id="rename-feedback" class="error"></p>
+                <button id="btn-save-player-name" type="button" class="btn highlight">Salva Nome</button>
+            </div>
+        </div>
     </div>
 
     <!-- MODALE VINCITE -->
