@@ -1,3 +1,4 @@
+const fs = require('fs');
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -7,7 +8,24 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-app.use(express.static(path.join(__dirname, 'public')));
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
+const INDEX_FILE = path.resolve(PUBLIC_DIR, 'index.html');
+const EVENT_COOLDOWN_MS = 5000;
+
+app.use((req, res, next) => {
+    const cleanPath = req.path.replace(/\/+$/, '');
+    if (cleanPath === '/05122026' || cleanPath.endsWith('/05122026')) {
+        if (!fs.existsSync(INDEX_FILE)) {
+            console.error('File non trovato:', INDEX_FILE);
+            return res.status(404).send(`index.html non trovato in: ${INDEX_FILE}`);
+        }
+        res.type('html');
+        return fs.createReadStream(INDEX_FILE).pipe(res);
+    }
+    next();
+});
+
+app.use(express.static(PUBLIC_DIR));
 
 const rooms = {};
 const MAX_NAME_LENGTH = 20;
@@ -31,7 +49,7 @@ function generateUniquePin() {
     return pin;
 }
 
-// Genera i 6 quadranti fissi del tabellone dell'Host
+// Genera i 6 quadranti fissi del tabellone
 function generateHostBoards() {
     const boards = [];
     const startOffsets = [1, 6, 31, 36, 61, 66];
@@ -203,6 +221,7 @@ function checkPrizes(room, boards, markedSet, winnerName) {
         if (nextPrize === 'tombola') {
             room.gameOver = true;
             room.pendingHostNumber = null;
+            room.extractCooldownUntil = 0;
             io.to(room.pin).emit('gameOver', {
                 allPrizes: room.prizesWon
             });
@@ -212,24 +231,41 @@ function checkPrizes(room, boards, markedSet, winnerName) {
 
 function getPublicPlayers(room) {
     return room.players.map(p => ({
+        token: p.token,
         name: p.name,
-        cardsCount: p.cardsCount
+        cardsCount: p.cardsCount,
+        hasBoard: room.boardHolderToken === p.token
     }));
 }
 
+function emitLobbyUpdate(room) {
+    io.to(room.pin).emit('updatePlayersList', {
+        players: getPublicPlayers(room),
+        boardHolderToken: room.boardHolderToken
+    });
+}
+
 io.on('connection', (socket) => {
-    // 1. CREAZIONE STANZA
-    socket.on('createRoom', ({ hostName } = {}) => {
+    // 1. CREAZIONE STANZA (Standard o Evento)
+    socket.on('createRoom', ({ hostName, isEvent } = {}) => {
         const cleanHostName = sanitizeName(hostName);
         if (!cleanHostName) {
             return socket.emit('createRoomError', 'Inserisci il tuo nome (max 20 caratteri).');
         }
 
+        const eventMode = Boolean(isEvent);
         const pin = generateUniquePin();
+        const hostToken = `host-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
         rooms[pin] = {
             pin,
+            isEvent: eventMode,
             hostId: socket.id,
+            hostToken,
             hostName: cleanHostName,
+            hostCards: [],
+            hostMarkedNumbers: new Set(),
+            boardHolderToken: null,
             disconnectTimeout: null,
             gameStarted: false,
             gameOver: false,
@@ -237,15 +273,23 @@ io.on('connection', (socket) => {
             extractedNumbers: [],
             currentNumber: null,
             pendingHostNumber: null,
+            extractCooldownUntil: 0,
             hostBoards: generateHostBoards(),
             prizesWon: { ambo: null, terna: null, quaterna: null, cinquina: null, tombola: null }
         };
+
         socket.join(pin);
-        socket.emit('roomCreated', { pin, hostName: cleanHostName });
+        socket.emit('roomCreated', {
+            pin,
+            hostName: cleanHostName,
+            hostToken,
+            isEvent: eventMode
+        });
+        emitLobbyUpdate(rooms[pin]);
     });
 
-    // RICONNESSIONE HOST
-    socket.on('reconnectHost', ({ pin, hostName } = {}) => {
+    // RICONNESSIONE HOST / GESTORE EVENTO
+    socket.on('reconnectHost', ({ pin, hostName, hostToken } = {}) => {
         const room = rooms[pin];
         if (room) {
             if (room.disconnectTimeout) {
@@ -253,29 +297,50 @@ io.on('connection', (socket) => {
                 room.disconnectTimeout = null;
             }
             room.hostId = socket.id;
+            if (hostToken) room.hostToken = hostToken;
             if (sanitizeName(hostName)) {
                 room.hostName = sanitizeName(hostName);
             }
             socket.join(pin);
 
             if (room.gameStarted) {
+                const remainingCooldownMs = room.isEvent
+                    ? Math.max(0, (room.extractCooldownUntil || 0) - Date.now())
+                    : 0;
                 socket.emit('gameStartedHost', {
+                    isEvent: room.isEvent,
+                    boardHolderToken: room.boardHolderToken,
                     hostBoards: room.hostBoards,
+                    hostCards: room.isEvent ? room.hostCards : [],
+                    hostMarkedNumbers: room.isEvent ? Array.from(room.hostMarkedNumbers) : [],
+                    currentNumber: room.currentNumber,
                     extractedNumbers: room.extractedNumbers,
                     pendingHostNumber: room.pendingHostNumber,
+                    cooldownRemainingMs: remainingCooldownMs,
                     allPrizes: room.prizesWon,
                     gameOver: room.gameOver
                 });
             } else {
-                socket.emit('roomCreated', { pin, hostName: room.hostName });
-                io.to(pin).emit('updatePlayersList', getPublicPlayers(room));
+                socket.emit('roomCreated', {
+                    pin,
+                    hostName: room.hostName,
+                    hostToken: room.hostToken,
+                    isEvent: room.isEvent
+                });
+                emitLobbyUpdate(room);
             }
         } else {
             const cleanHostName = sanitizeName(hostName) || 'Host';
+            const newHostToken = hostToken || `host-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
             rooms[pin] = {
                 pin,
+                isEvent: false,
                 hostId: socket.id,
+                hostToken: newHostToken,
                 hostName: cleanHostName,
+                hostCards: [],
+                hostMarkedNumbers: new Set(),
+                boardHolderToken: null,
                 disconnectTimeout: null,
                 gameStarted: false,
                 gameOver: false,
@@ -283,11 +348,17 @@ io.on('connection', (socket) => {
                 extractedNumbers: [],
                 currentNumber: null,
                 pendingHostNumber: null,
+                extractCooldownUntil: 0,
                 hostBoards: generateHostBoards(),
                 prizesWon: { ambo: null, terna: null, quaterna: null, cinquina: null, tombola: null }
             };
             socket.join(pin);
-            socket.emit('roomCreated', { pin, hostName: cleanHostName });
+            socket.emit('roomCreated', {
+                pin,
+                hostName: cleanHostName,
+                hostToken: newHostToken,
+                isEvent: false
+            });
         }
     });
 
@@ -295,12 +366,12 @@ io.on('connection', (socket) => {
     socket.on('reconnectPlayer', ({ pin, playerToken }) => {
         const room = rooms[pin];
         if (!room || !playerToken) {
-            return socket.emit('reconnectPlayerFailed');
+            return socket.emit('reconnectPlayerFailed', { isEvent: false });
         }
 
         const player = room.players.find(p => p.token === playerToken);
         if (!player) {
-            return socket.emit('reconnectPlayerFailed');
+            return socket.emit('reconnectPlayerFailed', { isEvent: room.isEvent });
         }
 
         if (player.disconnectTimeout) {
@@ -311,8 +382,18 @@ io.on('connection', (socket) => {
         player.id = socket.id;
         socket.join(pin);
 
+        const hasBoard = room.isEvent && room.boardHolderToken === player.token;
+        const remainingCooldownMs = (room.isEvent && hasBoard)
+            ? Math.max(0, (room.extractCooldownUntil || 0) - Date.now())
+            : 0;
+
         if (room.gameStarted) {
             socket.emit('restorePlayerGame', {
+                isEvent: room.isEvent,
+                hasBoard,
+                hostBoards: hasBoard ? room.hostBoards : [],
+                pendingHostNumber: hasBoard ? room.pendingHostNumber : null,
+                cooldownRemainingMs: remainingCooldownMs,
                 cards: player.cards,
                 markedNumbers: Array.from(player.markedNumbers),
                 extractedNumbers: room.extractedNumbers,
@@ -321,8 +402,13 @@ io.on('connection', (socket) => {
                 gameOver: room.gameOver
             });
         } else {
-            socket.emit('joinedRoom', { pin, playerToken: player.token });
-            io.to(pin).emit('updatePlayersList', getPublicPlayers(room));
+            socket.emit('joinedRoom', {
+                pin,
+                playerToken: player.token,
+                isEvent: room.isEvent,
+                hasBoard
+            });
+            emitLobbyUpdate(room);
         }
     });
 
@@ -332,7 +418,7 @@ io.on('connection', (socket) => {
         if (!room) return socket.emit('pinCheckResult', { valid: false, message: 'Stanza inesistente.' });
         if (room.gameStarted) return socket.emit('pinCheckResult', { valid: false, message: 'La partita è già iniziata!' });
         if (room.players.length >= 8) return socket.emit('pinCheckResult', { valid: false, message: 'Stanza piena (massimo 8 giocatori).' });
-        socket.emit('pinCheckResult', { valid: true, pin });
+        socket.emit('pinCheckResult', { valid: true, pin, isEvent: room.isEvent });
     });
 
     // 3. INGRESSO GIOCATORE
@@ -343,12 +429,13 @@ io.on('connection', (socket) => {
         const cleanName = sanitizeName(name);
         if (!cleanName) return;
 
+        const finalCardsCount = room.isEvent ? 1 : clampCardsCount(cardsCount);
         const playerToken = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         const newPlayer = {
             token: playerToken,
             id: socket.id,
             name: cleanName,
-            cardsCount: clampCardsCount(cardsCount),
+            cardsCount: finalCardsCount,
             cards: [],
             markedNumbers: new Set(),
             disconnectTimeout: null
@@ -356,11 +443,32 @@ io.on('connection', (socket) => {
 
         room.players.push(newPlayer);
         socket.join(pin);
-        socket.emit('joinedRoom', { pin, playerToken });
-        io.to(pin).emit('updatePlayersList', getPublicPlayers(room));
+        socket.emit('joinedRoom', {
+            pin,
+            playerToken,
+            isEvent: room.isEvent,
+            hasBoard: room.isEvent && room.boardHolderToken === playerToken
+        });
+        emitLobbyUpdate(room);
     });
 
-    // 4. AVVIO PARTITA (Host)
+    // SCELTA CHI HA IL TABELLONE IN MODALITÀ EVENTO (Solo creatore evento)
+    socket.on('assignBoardHolder', ({ pin, playerToken }) => {
+        const room = rooms[pin];
+        if (!room || !room.isEvent || room.hostId !== socket.id || room.gameStarted) return;
+
+        if (!playerToken) {
+            room.boardHolderToken = null;
+        } else {
+            const exists = room.players.some(p => p.token === playerToken);
+            if (!exists) return;
+            room.boardHolderToken = playerToken;
+        }
+
+        emitLobbyUpdate(room);
+    });
+
+    // 4. AVVIO PARTITA (Host / Creatore Evento)
     socket.on('startGame', (pin) => {
         const room = rooms[pin];
         if (!room || room.hostId !== socket.id) return;
@@ -368,11 +476,22 @@ io.on('connection', (socket) => {
         room.gameStarted = true;
         room.gameOver = false;
         room.pendingHostNumber = null;
+        room.extractCooldownUntil = 0;
+
+        if (room.isEvent) {
+            room.hostCards = generatePlayerCards(1);
+            room.hostMarkedNumbers = new Set();
+        }
 
         room.players.forEach(p => {
-            p.cards = generatePlayerCards(p.cardsCount);
+            const count = room.isEvent ? 1 : p.cardsCount;
+            p.cards = generatePlayerCards(count);
             p.markedNumbers = new Set();
+            const hasBoard = room.isEvent && room.boardHolderToken === p.token;
             io.to(p.id).emit('gameStartedPlayer', {
+                isEvent: room.isEvent,
+                hasBoard,
+                hostBoards: hasBoard ? room.hostBoards : [],
                 cards: p.cards,
                 extractedNumbers: room.extractedNumbers,
                 allPrizes: room.prizesWon
@@ -380,21 +499,44 @@ io.on('connection', (socket) => {
         });
 
         socket.emit('gameStartedHost', {
+            isEvent: room.isEvent,
+            boardHolderToken: room.boardHolderToken,
             hostBoards: room.hostBoards,
+            hostCards: room.isEvent ? room.hostCards : [],
+            hostMarkedNumbers: room.isEvent ? Array.from(room.hostMarkedNumbers) : [],
+            currentNumber: room.currentNumber,
             extractedNumbers: room.extractedNumbers,
             pendingHostNumber: room.pendingHostNumber,
+            cooldownRemainingMs: 0,
             allPrizes: room.prizesWon,
             gameOver: room.gameOver
         });
     });
 
-    // 5. ESTRAZIONE NUMERO (Host)
+    // 5. ESTRAZIONE NUMERO (Creatori stanza o assegnatario tabellone in modalità evento)
     socket.on('extractNumber', (pin) => {
         const room = rooms[pin];
-        if (!room || room.hostId !== socket.id || !room.gameStarted || room.gameOver) return;
+        if (!room || !room.gameStarted || room.gameOver) return;
+
+        const holderPlayer = room.boardHolderToken
+            ? room.players.find(p => p.token === room.boardHolderToken)
+            : null;
+
+        const canExtract = room.isEvent
+            ? (holderPlayer ? holderPlayer.id === socket.id : room.hostId === socket.id)
+            : (room.hostId === socket.id);
+
+        if (!canExtract) return;
+
         if (room.pendingHostNumber !== null) {
             return socket.emit('hostMustMarkNumber', room.pendingHostNumber);
         }
+
+        if (room.isEvent && Date.now() < (room.extractCooldownUntil || 0)) {
+            const remainingMs = room.extractCooldownUntil - Date.now();
+            return socket.emit('eventCooldownActive', remainingMs);
+        }
+
         if (room.extractedNumbers.length >= 90 || room.prizesWon.tombola) return;
 
         let num;
@@ -405,36 +547,58 @@ io.on('connection', (socket) => {
         room.extractedNumbers.push(num);
         room.currentNumber = num;
         room.pendingHostNumber = num;
+        room.extractCooldownUntil = room.isEvent ? Date.now() + EVENT_COOLDOWN_MS : 0;
 
         io.to(pin).emit('numberExtracted', {
             number: num,
             totalExtracted: room.extractedNumbers.length,
-            lastSix: room.extractedNumbers.slice(-6).reverse()
+            lastSix: room.extractedNumbers.slice(-6).reverse(),
+            cooldownMs: room.isEvent ? EVENT_COOLDOWN_MS : 0
         });
     });
 
-    // 5b. HOST CLICCA LA CASELLA SUL TABELLONE
+    // 5b. SEGNA NUMERO SUL TABELLONE (Chi ha il tabellone non vince mai premi)
     socket.on('hostMarkNumber', ({ pin, number }) => {
         const room = rooms[pin];
-        if (!room || room.hostId !== socket.id || !room.gameStarted || room.gameOver) return;
+        if (!room || !room.gameStarted || room.gameOver) return;
         if (room.pendingHostNumber !== number) return;
+
+        const holderPlayer = room.boardHolderToken
+            ? room.players.find(p => p.token === room.boardHolderToken)
+            : null;
+
+        const canMarkBoard = room.isEvent
+            ? (holderPlayer ? holderPlayer.id === socket.id : room.hostId === socket.id)
+            : (room.hostId === socket.id);
+
+        if (!canMarkBoard) return;
 
         room.pendingHostNumber = null;
         socket.emit('hostNumberMarked', { number });
 
-        const hostSet = new Set(room.extractedNumbers);
-        checkPrizes(room, room.hostBoards, hostSet, room.hostName);
+        if (!room.isEvent) {
+            const hostSet = new Set(room.extractedNumbers);
+            checkPrizes(room, room.hostBoards, hostSet, room.hostName);
+        }
     });
 
-    // 6. GIOCATORE CLICCA UN NUMERO SULLA CARTELLA
+    // 6. CLICK SU CARTELLA (Solo i giocatori con cartella possono vincere)
     socket.on('markNumber', ({ pin, number }) => {
         const room = rooms[pin];
         if (!room || !room.gameStarted || room.gameOver) return;
+        if (!room.extractedNumbers.includes(number)) return;
+
+        if (room.isEvent && room.hostId === socket.id) {
+            room.hostMarkedNumbers.add(number);
+            checkPrizes(room, room.hostCards, room.hostMarkedNumbers, room.hostName);
+            return;
+        }
 
         const player = room.players.find(p => p.id === socket.id);
         if (!player) return;
 
-        if (!room.extractedNumbers.includes(number)) return;
+        // Chi ha il tabellone in modalità evento non può vincere premi
+        if (room.isEvent && room.boardHolderToken === player.token) return;
 
         player.markedNumbers.add(number);
         checkPrizes(room, player.cards, player.markedNumbers, player.name);
@@ -453,8 +617,11 @@ io.on('connection', (socket) => {
 
         const idx = room.players.findIndex(p => p.id === socket.id || (playerToken && p.token === playerToken));
         if (idx !== -1) {
+            if (room.boardHolderToken === room.players[idx].token) {
+                room.boardHolderToken = null;
+            }
             room.players.splice(idx, 1);
-            io.to(pin).emit('updatePlayersList', getPublicPlayers(room));
+            emitLobbyUpdate(room);
         }
     });
 
@@ -479,14 +646,23 @@ io.on('connection', (socket) => {
                     if (!currentRoom) return;
                     const idx = currentRoom.players.findIndex(p => p.token === player.token);
                     if (idx !== -1) {
+                        if (currentRoom.boardHolderToken === currentRoom.players[idx].token) {
+                            currentRoom.boardHolderToken = null;
+                        }
                         currentRoom.players.splice(idx, 1);
-                        io.to(pin).emit('updatePlayersList', getPublicPlayers(currentRoom));
+                        emitLobbyUpdate(currentRoom);
                     }
                 }, 4000);
                 break;
             }
         }
     });
+});
+
+app.use((err, req, res, next) => {
+    console.error(`Errore su ${req.method} ${req.originalUrl}:`, err.message || err);
+    if (res.headersSent) return next(err);
+    res.status(err.status || 500).send(err.message || 'Errore interno del server');
 });
 
 const PORT = process.env.PORT || 3000;

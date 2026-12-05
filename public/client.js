@@ -1,6 +1,8 @@
 const socket = io();
 
+const EVENT_SECRET_CODE = '05122026';
 const MAX_NAME_LENGTH = 20;
+const EVENT_CONFETTI_MAX_MS = 30000;
 
 const TOMBOLA_MEANINGS = {
     1: "L'Italia",
@@ -95,16 +97,27 @@ const TOMBOLA_MEANINGS = {
     90: "'A paura"
 };
 
+function isEventUrl() {
+    const cleanPath = window.location.pathname.replace(/\/+$/, '');
+    return cleanPath.endsWith(`/${EVENT_SECRET_CODE}`);
+}
+
 // Schermate
 const menuContainer = document.getElementById('menu-container');
 const homeScreen = document.getElementById('home-screen');
+const eventHostScreen = document.getElementById('event-host-screen');
 const joinScreen = document.getElementById('join-screen');
 const playerConfigScreen = document.getElementById('player-config-screen');
 const lobbyScreen = document.getElementById('lobby-screen');
 const hostGameScreen = document.getElementById('host-game-screen');
 const playerGameScreen = document.getElementById('player-game-screen');
 
-// Controlli Menu
+// Controlli Evento / Home
+const inputEventHostName = document.getElementById('input-event-host-name');
+const btnCreateEvent = document.getElementById('btn-create-event');
+const btnJoinEventPlayer = document.getElementById('btn-join-event-player');
+const eventHostError = document.getElementById('event-host-error');
+
 const inputHostName = document.getElementById('input-host-name');
 const homeError = document.getElementById('home-error');
 const btnCreate = document.getElementById('btn-create');
@@ -118,6 +131,8 @@ const btnStartGame = document.getElementById('btn-start-game');
 const inputPin = document.getElementById('input-pin');
 const inputName = document.getElementById('input-name');
 const inputCards = document.getElementById('input-cards');
+const cardsCountGroup = document.getElementById('cards-count-group');
+const eventSingleCardNote = document.getElementById('event-single-card-note');
 const joinError = document.getElementById('join-error');
 
 const displayPin = document.getElementById('display-pin');
@@ -125,17 +140,33 @@ const hostControls = document.getElementById('host-controls');
 const playerWaiting = document.getElementById('player-waiting');
 const playersList = document.getElementById('players-list');
 const playerCount = document.getElementById('player-count');
+const eventBoardPicker = document.getElementById('event-board-picker');
+const selectBoardHolder = document.getElementById('select-board-holder');
 
-// Controlli Gioco Host
+// Audio, neve e coriandoli evento
+const snowLayer = document.getElementById('snow-layer');
+const confettiLayer = document.getElementById('confetti-layer');
+const cannonLeft = document.getElementById('cannon-left');
+const cannonRight = document.getElementById('cannon-right');
+const bgMusic = document.getElementById('bg-music');
+const eventAudioBox = document.getElementById('event-audio-box');
+const btnToggleMusic = document.getElementById('btn-toggle-music');
+
+// Controlli Gioco Host / Evento Host
 const btnExtract = document.getElementById('btn-extract');
 const hostExtractedCounter = document.getElementById('host-extracted-counter');
 const hostLastSixContainer = document.getElementById('host-last-six-container');
 const hostBoardGrid = document.getElementById('host-board-grid');
+const eventHostCardsSection = document.getElementById('event-host-cards-section');
+const eventHostCardsGrid = document.getElementById('event-host-cards-grid');
 
-// Controlli Gioco Giocatore
+// Controlli Gioco Giocatore / Assegnatario Tabellone Evento
 const playerExtractedCounter = document.getElementById('player-extracted-counter');
 const playerLastSixContainer = document.getElementById('player-last-six-container');
 const playerCardsGrid = document.getElementById('player-cards-grid');
+const btnExtractEventHolder = document.getElementById('btn-extract-event-holder');
+const eventHolderBoardSection = document.getElementById('event-holder-board-section');
+const eventHolderBoardGrid = document.getElementById('event-holder-board-grid');
 
 // Modali e Banner
 const winBanner = document.getElementById('win-banner');
@@ -152,14 +183,159 @@ const btnExitHome = document.getElementById('btn-exit-home');
 
 let currentPin = '';
 let isHost = false;
+let isEventRoom = isEventUrl();
+let isPlayerBoardHolder = false;
 let currentHostName = '';
+let currentHostToken = '';
 let currentPlayerToken = '';
 let isLeavingManually = false;
 let isGameOverClient = false;
+let confettiPlayedForGame = false;
+let confettiCleanupTimeout = null;
 let allExtractedClient = [];
 let pendingHostNumberClient = null;
+let eventCooldownUntilClient = 0;
+let cooldownInterval = null;
 let winTimeout = null;
 let numberTimeout = null;
+let musicMuted = false;
+
+function clearConfetti() {
+    if (confettiCleanupTimeout) {
+        clearTimeout(confettiCleanupTimeout);
+        confettiCleanupTimeout = null;
+    }
+    if (confettiLayer) {
+        confettiLayer.innerHTML = '';
+        confettiLayer.classList.add('hidden');
+    }
+    if (cannonLeft) cannonLeft.classList.add('hidden');
+    if (cannonRight) cannonRight.classList.add('hidden');
+}
+
+function triggerEventConfettiOnce() {
+    if (!isEventRoom || confettiPlayedForGame) return;
+    confettiPlayedForGame = true;
+    clearConfetti();
+
+    if (!confettiLayer || !cannonLeft || !cannonRight) return;
+
+    cannonLeft.classList.remove('hidden');
+    cannonRight.classList.remove('hidden');
+    confettiLayer.classList.remove('hidden');
+
+    const colors = ['#ef4444', '#f59e0b', '#10b981', '#38bdf8', '#eab308', '#f43f5e', '#a855f7'];
+    const totalPieces = 150;
+    const viewportW = window.innerWidth || 1200;
+
+    for (let i = 0; i < totalPieces; i++) {
+        const fromLeft = i % 2 === 0;
+        const piece = document.createElement('div');
+        piece.className = 'confetti-piece';
+
+        const w = 7 + Math.random() * 8;
+        const h = 11 + Math.random() * 12;
+        const color = colors[i % colors.length];
+        const delay = Math.random() * 1.4;
+        const maxDurationForPiece = Math.max(2.5, (EVENT_CONFETTI_MAX_MS / 1000) - delay - 0.5);
+        const duration = Math.min(maxDurationForPiece, 4.5 + Math.random() * 5.5);
+
+        const dxPeak = 80 + Math.random() * (viewportW * 0.48);
+        const dxEnd = dxPeak + (40 + Math.random() * (viewportW * 0.35));
+        const dyPeak = 38 + Math.random() * 38;
+
+        piece.style.left = fromLeft ? '28px' : 'auto';
+        piece.style.right = fromLeft ? 'auto' : '28px';
+        piece.style.setProperty('--w', `${w}px`);
+        piece.style.setProperty('--h', `${h}px`);
+        piece.style.setProperty('--color', color);
+        piece.style.setProperty('--radius', i % 3 === 0 ? '50%' : '2px');
+        piece.style.setProperty('--delay', `${delay.toFixed(2)}s`);
+        piece.style.setProperty('--duration', `${duration.toFixed(2)}s`);
+        piece.style.setProperty('--dx-peak', `${Math.round(dxPeak)}px`);
+        piece.style.setProperty('--dx-end', `${Math.round(dxEnd)}px`);
+        piece.style.setProperty('--dy-peak', `${Math.round(dyPeak)}vh`);
+        piece.style.setProperty('--anim-name', fromLeft ? 'confettiShootLeft' : 'confettiShootRight');
+
+        confettiLayer.appendChild(piece);
+    }
+
+    confettiCleanupTimeout = setTimeout(() => {
+        clearConfetti();
+    }, EVENT_CONFETTI_MAX_MS);
+}
+
+function createSnowflakes() {
+    if (!snowLayer || snowLayer.children.length > 0) return;
+    const glyphs = ['❄', '❅', '✻', '✨'];
+    for (let i = 0; i < 36; i++) {
+        const flake = document.createElement('div');
+        flake.className = 'snowflake';
+        flake.textContent = glyphs[i % glyphs.length];
+        flake.style.left = `${Math.random() * 100}%`;
+        flake.style.fontSize = `${12 + Math.random() * 14}px`;
+        flake.style.animationDuration = `${6 + Math.random() * 7}s`;
+        flake.style.animationDelay = `${Math.random() * 5}s`;
+        flake.style.opacity = `${0.45 + Math.random() * 0.5}`;
+        snowLayer.appendChild(flake);
+    }
+}
+
+function updateEventLobbyAtmosphere() {
+    const inEventLobby = isEventRoom && !lobbyScreen.classList.contains('hidden') && !menuContainer.classList.contains('hidden');
+
+    if (inEventLobby) {
+        createSnowflakes();
+        snowLayer.classList.remove('hidden');
+        menuContainer.classList.add('event-lobby');
+        eventAudioBox.classList.remove('hidden');
+
+        if (bgMusic && !musicMuted) {
+            bgMusic.volume = 0.35;
+            bgMusic.play().catch(() => {});
+        }
+    } else {
+        snowLayer.classList.add('hidden');
+        menuContainer.classList.remove('event-lobby');
+        eventAudioBox.classList.add('hidden');
+        if (bgMusic) {
+            bgMusic.pause();
+        }
+    }
+}
+
+document.addEventListener('pointerdown', () => {
+    const inEventLobby = isEventRoom && !lobbyScreen.classList.contains('hidden') && !menuContainer.classList.contains('hidden');
+    if (inEventLobby && bgMusic && !musicMuted && bgMusic.paused) {
+        bgMusic.volume = 0.35;
+        bgMusic.play().catch(() => {});
+    }
+});
+
+btnToggleMusic.addEventListener('click', () => {
+    musicMuted = !musicMuted;
+    if (!bgMusic) return;
+    if (musicMuted) {
+        bgMusic.pause();
+        btnToggleMusic.textContent = 'Musica: Disattivata';
+    } else {
+        bgMusic.volume = 0.35;
+        bgMusic.play().catch(() => {});
+        btnToggleMusic.textContent = 'Musica: Attiva';
+    }
+});
+
+function configurePlayerConfigForMode(eventMode) {
+    isEventRoom = Boolean(eventMode);
+    if (isEventRoom) {
+        cardsCountGroup.classList.add('hidden');
+        eventSingleCardNote.classList.remove('hidden');
+        inputCards.value = 1;
+    } else {
+        cardsCountGroup.classList.remove('hidden');
+        eventSingleCardNote.classList.add('hidden');
+    }
+}
 
 function syncBannerPositions() {
     if (!numberBanner) return;
@@ -191,22 +367,68 @@ function showNumberBanner(num, duration = 4500) {
     }, duration);
 }
 
-function setHostExtractState(blockedNumber) {
-    pendingHostNumberClient = blockedNumber;
-    if (!btnExtract) return;
+function getRemainingCooldownSeconds() {
+    if (!isEventRoom || isGameOverClient) return 0;
+    const remMs = (eventCooldownUntilClient || 0) - Date.now();
+    return remMs > 0 ? Math.ceil(remMs / 1000) : 0;
+}
 
-    if (isGameOverClient) {
-        btnExtract.disabled = true;
-        btnExtract.textContent = 'Partita Terminata';
+function refreshExtractButtonsUI() {
+    const buttons = [btnExtract, btnExtractEventHolder].filter(Boolean);
+    const remSec = getRemainingCooldownSeconds();
+
+    buttons.forEach(btn => {
+        if (isGameOverClient) {
+            btn.disabled = true;
+            btn.textContent = 'Partita Terminata';
+        } else if (remSec > 0) {
+            btn.disabled = true;
+            btn.textContent = `Attendi ${remSec}s...`;
+        } else if (pendingHostNumberClient !== null && pendingHostNumberClient !== undefined) {
+            btn.disabled = true;
+            btn.textContent = `Segna il ${pendingHostNumberClient} sul tabellone`;
+        } else {
+            btn.disabled = false;
+            btn.textContent = 'Estrai Numero';
+        }
+    });
+}
+
+function stopCooldownTimer() {
+    if (cooldownInterval) {
+        clearInterval(cooldownInterval);
+        cooldownInterval = null;
+    }
+}
+
+function startEventCooldown(durationMs) {
+    stopCooldownTimer();
+    if (!isEventRoom || durationMs <= 0 || isGameOverClient) {
+        eventCooldownUntilClient = 0;
+        refreshExtractButtonsUI();
         return;
     }
 
-    if (blockedNumber !== null && blockedNumber !== undefined) {
-        btnExtract.disabled = true;
-        btnExtract.textContent = `Segna il ${blockedNumber} sul tabellone`;
+    eventCooldownUntilClient = Date.now() + durationMs;
+    refreshExtractButtonsUI();
+
+    cooldownInterval = setInterval(() => {
+        const remSec = getRemainingCooldownSeconds();
+        refreshExtractButtonsUI();
+        if (remSec <= 0) {
+            eventCooldownUntilClient = 0;
+            stopCooldownTimer();
+            refreshExtractButtonsUI();
+        }
+    }, 200);
+}
+
+function setExtractButtonsState(blockedNumber, cooldownMs = null) {
+    pendingHostNumberClient = blockedNumber;
+    if (typeof cooldownMs === 'number') {
+        startEventCooldown(cooldownMs);
     } else {
-        btnExtract.disabled = false;
-        btnExtract.textContent = 'Estrai Numero';
+        refreshExtractButtonsUI();
     }
 }
 
@@ -214,28 +436,41 @@ function showMenuScreen(screen) {
     menuContainer.classList.remove('hidden');
     hostGameScreen.classList.add('hidden');
     playerGameScreen.classList.add('hidden');
-    [homeScreen, joinScreen, playerConfigScreen, lobbyScreen].forEach(s => s.classList.add('hidden'));
+    [homeScreen, eventHostScreen, joinScreen, playerConfigScreen, lobbyScreen].forEach(s => s.classList.add('hidden'));
     screen.classList.remove('hidden');
+    updateEventLobbyAtmosphere();
 }
 
 function updateUrl(pin, role = '') {
-    const newUrl = `${window.location.pathname}?pin=${encodeURIComponent(pin)}${role ? '&role=' + encodeURIComponent(role) : ''}`;
+    const base = `${window.location.pathname}`;
+    const query = [];
+    if (pin) query.push(`pin=${encodeURIComponent(pin)}`);
+    if (role) query.push(`role=${encodeURIComponent(role)}`);
+    const newUrl = query.length ? `${base}?${query.join('&')}` : base;
     window.history.pushState({ pin, role }, '', newUrl);
 }
 
 function clearSession() {
     isLeavingManually = true;
     isGameOverClient = false;
+    confettiPlayedForGame = false;
+    isPlayerBoardHolder = false;
+    eventCooldownUntilClient = 0;
+    stopCooldownTimer();
+    clearConfetti();
     if (currentPin) {
         sessionStorage.removeItem(`tombola_player_${currentPin}`);
         sessionStorage.removeItem(`tombola_host_${currentPin}`);
+        sessionStorage.removeItem(`tombola_host_token_${currentPin}`);
     }
     currentPin = '';
     isHost = false;
     currentPlayerToken = '';
+    currentHostToken = '';
     allExtractedClient = [];
-    setHostExtractState(null);
+    setExtractButtonsState(null, 0);
     window.history.pushState({}, '', window.location.pathname);
+    updateEventLobbyAtmosphere();
 }
 
 function renderTopBar(extractedNumbers) {
@@ -278,12 +513,8 @@ function renderPrizesTable(tbody, allPrizes) {
     });
 }
 
-function renderHostBoard(hostBoards, extractedNumbers = [], pendingNum = null) {
-    menuContainer.classList.add('hidden');
-    playerGameScreen.classList.add('hidden');
-    hostGameScreen.classList.remove('hidden');
-
-    hostBoardGrid.innerHTML = '';
+function populateBoardGrid(containerEl, hostBoards, extractedNumbers = [], pendingNum = null) {
+    containerEl.innerHTML = '';
     const extractedSet = new Set(extractedNumbers);
 
     hostBoards.forEach(quadrant => {
@@ -307,7 +538,8 @@ function renderHostBoard(hostBoards, extractedNumbers = [], pendingNum = null) {
                     if (pendingHostNumberClient === num) {
                         cell.classList.remove('pending-mark');
                         cell.classList.add('extracted');
-                        setHostExtractState(null);
+                        pendingHostNumberClient = null;
+                        refreshExtractButtonsUI();
                         socket.emit('hostMarkNumber', { pin: currentPin, number: num });
                     }
                 });
@@ -315,19 +547,12 @@ function renderHostBoard(hostBoards, extractedNumbers = [], pendingNum = null) {
                 qDiv.appendChild(cell);
             });
         });
-        hostBoardGrid.appendChild(qDiv);
+        containerEl.appendChild(qDiv);
     });
-
-    setHostExtractState(pendingNum);
-    renderTopBar(extractedNumbers);
 }
 
-function renderPlayerCards(cards, markedNumbers = [], extractedNumbers = [], currentNumber = null) {
-    menuContainer.classList.add('hidden');
-    hostGameScreen.classList.add('hidden');
-    playerGameScreen.classList.remove('hidden');
-
-    playerCardsGrid.innerHTML = '';
+function populateCardsGrid(containerEl, cards, markedNumbers = [], extractedNumbers = [], currentNumber = null) {
+    containerEl.innerHTML = '';
     const markedSet = new Set(markedNumbers);
     const extractedSet = new Set(extractedNumbers);
 
@@ -366,9 +591,77 @@ function renderPlayerCards(cards, markedNumbers = [], extractedNumbers = [], cur
                 cardDiv.appendChild(cell);
             });
         });
-        playerCardsGrid.appendChild(cardDiv);
+        containerEl.appendChild(cardDiv);
     });
+}
 
+function renderHostBoard(
+    hostBoards,
+    extractedNumbers = [],
+    pendingNum = null,
+    hostCards = [],
+    hostMarkedNumbers = [],
+    currentNumber = null,
+    boardHolderToken = null,
+    cooldownRemainingMs = 0
+) {
+    menuContainer.classList.add('hidden');
+    playerGameScreen.classList.add('hidden');
+    hostGameScreen.classList.remove('hidden');
+    updateEventLobbyAtmosphere();
+
+    const showBoardToCreator = !isEventRoom && !boardHolderToken;
+
+    if (showBoardToCreator) {
+        hostBoardGrid.classList.remove('hidden');
+        populateBoardGrid(hostBoardGrid, hostBoards, extractedNumbers, pendingNum);
+    } else {
+        hostBoardGrid.classList.add('hidden');
+        hostBoardGrid.innerHTML = '';
+    }
+
+    if (isEventRoom) {
+        btnExtract.classList.add('hidden');
+        eventHostCardsSection.classList.remove('hidden');
+        populateCardsGrid(eventHostCardsGrid, hostCards, hostMarkedNumbers, extractedNumbers, currentNumber);
+    } else {
+        btnExtract.classList.remove('hidden');
+        eventHostCardsSection.classList.add('hidden');
+        eventHostCardsGrid.innerHTML = '';
+    }
+
+    setExtractButtonsState(showBoardToCreator ? pendingNum : null, isEventRoom ? cooldownRemainingMs : 0);
+    renderTopBar(extractedNumbers);
+}
+
+function renderPlayerCards(cards, markedNumbers = [], extractedNumbers = [], currentNumber = null, options = {}) {
+    menuContainer.classList.add('hidden');
+    hostGameScreen.classList.add('hidden');
+    playerGameScreen.classList.remove('hidden');
+    updateEventLobbyAtmosphere();
+
+    const hasBoard = Boolean(options.hasBoard);
+    const pendingNum = options.pendingHostNumber ?? null;
+    const cooldownRemainingMs = hasBoard ? (options.cooldownRemainingMs ?? 0) : 0;
+    isPlayerBoardHolder = hasBoard;
+
+    if (hasBoard && Array.isArray(options.hostBoards) && options.hostBoards.length > 0) {
+        btnExtractEventHolder.classList.remove('hidden');
+        eventHolderBoardSection.classList.remove('hidden');
+        populateBoardGrid(eventHolderBoardGrid, options.hostBoards, extractedNumbers, pendingNum);
+
+        playerCardsGrid.classList.add('hidden');
+        playerCardsGrid.innerHTML = '';
+    } else {
+        btnExtractEventHolder.classList.add('hidden');
+        eventHolderBoardSection.classList.add('hidden');
+        eventHolderBoardGrid.innerHTML = '';
+
+        playerCardsGrid.classList.remove('hidden');
+        populateCardsGrid(playerCardsGrid, cards, markedNumbers, extractedNumbers, currentNumber);
+    }
+
+    setExtractButtonsState(hasBoard ? pendingNum : null, hasBoard ? cooldownRemainingMs : 0);
     renderTopBar(extractedNumbers);
 }
 
@@ -383,7 +676,12 @@ window.addEventListener('DOMContentLoaded', () => {
         if (roleParam === 'host') {
             isHost = true;
             currentHostName = sessionStorage.getItem(`tombola_host_${pinParam}`) || '';
-            socket.emit('reconnectHost', { pin: currentPin, hostName: currentHostName });
+            currentHostToken = sessionStorage.getItem(`tombola_host_token_${pinParam}`) || '';
+            socket.emit('reconnectHost', {
+                pin: currentPin,
+                hostName: currentHostName,
+                hostToken: currentHostToken
+            });
         } else {
             const savedToken = sessionStorage.getItem(`tombola_player_${pinParam}`);
             if (savedToken) {
@@ -391,18 +689,47 @@ window.addEventListener('DOMContentLoaded', () => {
                 socket.emit('reconnectPlayer', { pin: currentPin, playerToken: savedToken });
             } else {
                 inputPin.value = currentPin;
+                configurePlayerConfigForMode(isEventUrl());
                 showMenuScreen(playerConfigScreen);
             }
         }
+        return;
+    }
+
+    if (isEventUrl()) {
+        showMenuScreen(eventHostScreen);
+    } else {
+        showMenuScreen(homeScreen);
     }
 });
 
-socket.on('reconnectPlayerFailed', () => {
+socket.on('reconnectPlayerFailed', ({ isEvent } = {}) => {
     inputPin.value = currentPin;
+    configurePlayerConfigForMode(Boolean(isEvent) || isEventUrl());
     showMenuScreen(playerConfigScreen);
 });
 
-// --- FLUSSO HOME & LOBBY ---
+// --- FLUSSO HOME & MODALITÀ EVENTO ---
+btnCreateEvent.addEventListener('click', () => {
+    const hostName = inputEventHostName.value.trim().slice(0, MAX_NAME_LENGTH);
+    if (!hostName) {
+        eventHostError.textContent = 'Inserisci il tuo nome per creare la stanza evento.';
+        return;
+    }
+    eventHostError.textContent = '';
+    isHost = true;
+    isEventRoom = true;
+    currentHostName = hostName;
+    socket.emit('createRoom', { hostName, isEvent: true });
+});
+
+btnJoinEventPlayer.addEventListener('click', () => {
+    eventHostError.textContent = '';
+    inputPin.value = '';
+    joinError.textContent = '';
+    showMenuScreen(joinScreen);
+});
+
 btnCreate.addEventListener('click', () => {
     const hostName = inputHostName.value.trim().slice(0, MAX_NAME_LENGTH);
     if (!hostName) {
@@ -411,29 +738,51 @@ btnCreate.addEventListener('click', () => {
     }
     homeError.textContent = '';
     isHost = true;
+    isEventRoom = false;
     currentHostName = hostName;
-    socket.emit('createRoom', { hostName });
+    socket.emit('createRoom', { hostName, isEvent: false });
 });
 
 socket.on('createRoomError', (msg) => {
-    homeError.textContent = msg;
+    if (isEventUrl()) {
+        eventHostError.textContent = msg;
+    } else {
+        homeError.textContent = msg;
+    }
 });
 
-socket.on('roomCreated', ({ pin, hostName }) => {
+socket.on('roomCreated', ({ pin, hostName, hostToken, isEvent }) => {
     currentPin = pin;
     isHost = true;
+    isEventRoom = Boolean(isEvent);
     isGameOverClient = false;
+    confettiPlayedForGame = false;
+    clearConfetti();
     if (hostName) currentHostName = hostName;
+    if (hostToken) currentHostToken = hostToken;
+
     sessionStorage.setItem(`tombola_host_${pin}`, currentHostName);
+    if (currentHostToken) {
+        sessionStorage.setItem(`tombola_host_token_${pin}`, currentHostToken);
+    }
+
     updateUrl(pin, 'host');
     displayPin.textContent = pin;
     hostControls.classList.remove('hidden');
     playerWaiting.classList.add('hidden');
+
+    if (isEventRoom) {
+        eventBoardPicker.classList.remove('hidden');
+    } else {
+        eventBoardPicker.classList.add('hidden');
+    }
+
     showMenuScreen(lobbyScreen);
 });
 
 btnJoin.addEventListener('click', () => {
     isHost = false;
+    isEventRoom = false;
     homeError.textContent = '';
     inputPin.value = '';
     joinError.textContent = '';
@@ -442,7 +791,7 @@ btnJoin.addEventListener('click', () => {
 
 btnBackHome.addEventListener('click', () => {
     clearSession();
-    showMenuScreen(homeScreen);
+    showMenuScreen(isEventUrl() ? eventHostScreen : homeScreen);
 });
 
 btnBackJoin.addEventListener('click', () => {
@@ -469,6 +818,7 @@ socket.on('pinCheckResult', (data) => {
         joinError.textContent = data.message;
     } else {
         currentPin = data.pin;
+        configurePlayerConfigForMode(Boolean(data.isEvent));
         updateUrl(currentPin);
         joinError.textContent = '';
         showMenuScreen(playerConfigScreen);
@@ -477,9 +827,9 @@ socket.on('pinCheckResult', (data) => {
 
 btnJoinRoom.addEventListener('click', () => {
     const name = inputName.value.trim().slice(0, MAX_NAME_LENGTH);
-    const parsedCards = parseInt(inputCards.value, 10);
-    const cardsCount = Number.isNaN(parsedCards) ? 1 : Math.min(Math.max(parsedCards, 1), 6);
-    inputCards.value = cardsCount;
+    const cardsCount = isEventRoom
+        ? 1
+        : Math.min(Math.max(parseInt(inputCards.value, 10) || 1, 1), 6);
 
     if (!name) {
         showWinBanner('Inserisci un nome valido (massimo 20 caratteri)!', 3000);
@@ -488,29 +838,62 @@ btnJoinRoom.addEventListener('click', () => {
     socket.emit('joinRoom', { pin: currentPin, name, cardsCount });
 });
 
-socket.on('joinedRoom', ({ pin, playerToken }) => {
+socket.on('joinedRoom', ({ pin, playerToken, isEvent, hasBoard }) => {
     currentPin = pin;
     isHost = false;
+    isEventRoom = Boolean(isEvent);
+    isPlayerBoardHolder = Boolean(hasBoard);
     isGameOverClient = false;
+    confettiPlayedForGame = false;
+    clearConfetti();
+
     if (playerToken) {
         currentPlayerToken = playerToken;
         sessionStorage.setItem(`tombola_player_${pin}`, playerToken);
     }
+
     updateUrl(pin);
     displayPin.textContent = pin;
     hostControls.classList.add('hidden');
+    eventBoardPicker.classList.add('hidden');
     playerWaiting.classList.remove('hidden');
     showMenuScreen(lobbyScreen);
 });
 
-socket.on('updatePlayersList', (players) => {
+selectBoardHolder.addEventListener('change', () => {
+    if (!isHost || !isEventRoom) return;
+    socket.emit('assignBoardHolder', {
+        pin: currentPin,
+        playerToken: selectBoardHolder.value || null
+    });
+});
+
+socket.on('updatePlayersList', (payload) => {
+    const players = Array.isArray(payload) ? payload : (payload.players || []);
+    const boardHolderToken = Array.isArray(payload) ? null : (payload.boardHolderToken || null);
+
     playersList.innerHTML = '';
     playerCount.textContent = players.length;
+
+    const currentSelectVal = boardHolderToken || '';
+    selectBoardHolder.innerHTML = '<option value="">Nessuno (gestisci tu)</option>';
+
     players.forEach(p => {
         const li = document.createElement('li');
-        li.textContent = `${p.name} (${p.cardsCount} cartelle)`;
+        const labelCartelle = p.cardsCount === 1 ? 'cartella' : 'cartelle';
+        const boardTag = p.hasBoard ? ' • [Tabellone]' : '';
+        li.textContent = `${p.name} (${p.cardsCount} ${labelCartelle})${boardTag}`;
         playersList.appendChild(li);
+
+        if (p.token) {
+            const opt = document.createElement('option');
+            opt.value = p.token;
+            opt.textContent = p.name;
+            selectBoardHolder.appendChild(opt);
+        }
     });
+
+    selectBoardHolder.value = currentSelectVal;
 });
 
 // --- AVVIO E RIPRISTINO PARTITA ---
@@ -518,11 +901,37 @@ btnStartGame.addEventListener('click', () => {
     socket.emit('startGame', currentPin);
 });
 
-socket.on('gameStartedHost', ({ hostBoards, extractedNumbers = [], pendingHostNumber = null, allPrizes, gameOver }) => {
+socket.on('gameStartedHost', ({
+    isEvent,
+    boardHolderToken = null,
+    hostBoards,
+    hostCards = [],
+    hostMarkedNumbers = [],
+    currentNumber = null,
+    extractedNumbers = [],
+    pendingHostNumber = null,
+    cooldownRemainingMs = 0,
+    allPrizes,
+    gameOver
+}) => {
     isHost = true;
+    isEventRoom = Boolean(isEvent);
     isGameOverClient = Boolean(gameOver);
+    confettiPlayedForGame = false;
+    clearConfetti();
     allExtractedClient = [...extractedNumbers];
-    renderHostBoard(hostBoards, allExtractedClient, pendingHostNumber);
+
+    renderHostBoard(
+        hostBoards,
+        allExtractedClient,
+        pendingHostNumber,
+        hostCards,
+        hostMarkedNumbers,
+        currentNumber,
+        boardHolderToken,
+        cooldownRemainingMs
+    );
+
     if (allPrizes) renderPrizesTable(prizesTableBody, allPrizes);
     if (gameOver) {
         renderPrizesTable(gameoverTableBody, allPrizes);
@@ -530,19 +939,56 @@ socket.on('gameStartedHost', ({ hostBoards, extractedNumbers = [], pendingHostNu
     }
 });
 
-socket.on('gameStartedPlayer', ({ cards, extractedNumbers = [], allPrizes }) => {
+socket.on('gameStartedPlayer', ({
+    isEvent,
+    hasBoard,
+    hostBoards = [],
+    cards,
+    extractedNumbers = [],
+    allPrizes
+}) => {
     isHost = false;
+    isEventRoom = Boolean(isEvent);
     isGameOverClient = false;
+    confettiPlayedForGame = false;
+    clearConfetti();
     allExtractedClient = [...extractedNumbers];
-    renderPlayerCards(cards, [], allExtractedClient, null);
+
+    renderPlayerCards(cards, [], allExtractedClient, null, {
+        hasBoard: Boolean(hasBoard),
+        hostBoards,
+        pendingHostNumber: null,
+        cooldownRemainingMs: 0
+    });
+
     if (allPrizes) renderPrizesTable(prizesTableBody, allPrizes);
 });
 
-socket.on('restorePlayerGame', ({ cards, markedNumbers, extractedNumbers, currentNumber, allPrizes, gameOver }) => {
+socket.on('restorePlayerGame', ({
+    isEvent,
+    hasBoard,
+    hostBoards = [],
+    pendingHostNumber = null,
+    cooldownRemainingMs = 0,
+    cards,
+    markedNumbers,
+    extractedNumbers,
+    currentNumber,
+    allPrizes,
+    gameOver
+}) => {
     isHost = false;
+    isEventRoom = Boolean(isEvent);
     isGameOverClient = Boolean(gameOver);
     allExtractedClient = [...extractedNumbers];
-    renderPlayerCards(cards, markedNumbers, allExtractedClient, currentNumber);
+
+    renderPlayerCards(cards, markedNumbers, allExtractedClient, currentNumber, {
+        hasBoard: Boolean(hasBoard),
+        hostBoards,
+        pendingHostNumber,
+        cooldownRemainingMs
+    });
+
     if (allPrizes) renderPrizesTable(prizesTableBody, allPrizes);
     if (gameOver) {
         renderPrizesTable(gameoverTableBody, allPrizes);
@@ -550,21 +996,38 @@ socket.on('restorePlayerGame', ({ cards, markedNumbers, extractedNumbers, curren
     }
 });
 
-btnExtract.addEventListener('click', () => {
+function handleExtractClick() {
     if (isGameOverClient) return;
+
+    const remSec = getRemainingCooldownSeconds();
+    if (remSec > 0) {
+        showWinBanner(`Attendi ${remSec}s prima di estrarre il prossimo numero!`, 2000);
+        return;
+    }
+
     if (pendingHostNumberClient !== null) {
         showWinBanner(`Devi prima cliccare il numero ${pendingHostNumberClient} sul tabellone!`, 3000);
         return;
     }
+
     socket.emit('extractNumber', currentPin);
+}
+
+btnExtract.addEventListener('click', handleExtractClick);
+btnExtractEventHolder.addEventListener('click', handleExtractClick);
+
+socket.on('eventCooldownActive', (remainingMs) => {
+    startEventCooldown(remainingMs);
+    const remSec = Math.max(1, Math.ceil((remainingMs || 0) / 1000));
+    showWinBanner(`Attendi ${remSec}s prima della prossima estrazione!`, 2000);
 });
 
 socket.on('hostMustMarkNumber', (num) => {
-    setHostExtractState(num);
+    setExtractButtonsState(num);
     showWinBanner(`Devi prima cliccare il numero ${num} sul tabellone!`, 3000);
 });
 
-socket.on('numberExtracted', ({ number, totalExtracted }) => {
+socket.on('numberExtracted', ({ number, totalExtracted, cooldownMs = 0 }) => {
     if (isGameOverClient) return;
 
     if (totalExtracted === 1) {
@@ -576,34 +1039,44 @@ socket.on('numberExtracted', ({ number, totalExtracted }) => {
     showNumberBanner(number);
 
     if (isHost) {
-        setHostExtractState(number);
-        const cell = hostBoardGrid.querySelector(`.board-cell[data-num="${number}"]`);
+        if (!hostBoardGrid.classList.contains('hidden')) {
+            setExtractButtonsState(number, isEventRoom ? cooldownMs : 0);
+            const cell = hostBoardGrid.querySelector(`.board-cell[data-num="${number}"]`);
+            if (cell) {
+                cell.classList.remove('extracted');
+                cell.classList.add('pending-mark');
+            }
+        } else if (isEventRoom) {
+            setExtractButtonsState(null, cooldownMs);
+        }
+    } else if (isPlayerBoardHolder) {
+        setExtractButtonsState(number, isEventRoom ? cooldownMs : 0);
+        const cell = eventHolderBoardGrid.querySelector(`.board-cell[data-num="${number}"]`);
         if (cell) {
             cell.classList.remove('extracted');
             cell.classList.add('pending-mark');
         }
-    } else {
-        document.querySelectorAll('.card-cell.flash').forEach(el => {
-            el.classList.remove('flash');
-            el.classList.add('can-mark');
-        });
-
-        document.querySelectorAll(`.card-cell.number[data-num="${number}"]`).forEach(el => {
-            if (!el.classList.contains('marked')) {
-                el.classList.add('flash');
-            }
-        });
     }
+
+    document.querySelectorAll('.card-cell.flash').forEach(el => {
+        el.classList.remove('flash');
+        el.classList.add('can-mark');
+    });
+
+    document.querySelectorAll(`.card-cell.number[data-num="${number}"]`).forEach(el => {
+        if (!el.classList.contains('marked')) {
+            el.classList.add('flash');
+        }
+    });
 });
 
 socket.on('hostNumberMarked', ({ number }) => {
-    if (!isHost) return;
-    setHostExtractState(null);
-    const cell = hostBoardGrid.querySelector(`.board-cell[data-num="${number}"]`);
-    if (cell) {
+    pendingHostNumberClient = null;
+    refreshExtractButtonsUI();
+    document.querySelectorAll(`.board-cell[data-num="${number}"]`).forEach(cell => {
         cell.classList.remove('pending-mark');
         cell.classList.add('extracted');
-    }
+    });
 });
 
 socket.on('prizeWon', ({ winData, allPrizes }) => {
@@ -614,7 +1087,9 @@ socket.on('prizeWon', ({ winData, allPrizes }) => {
 socket.on('gameOver', ({ allPrizes }) => {
     isGameOverClient = true;
     pendingHostNumberClient = null;
-    setHostExtractState(null);
+    eventCooldownUntilClient = 0;
+    stopCooldownTimer();
+    refreshExtractButtonsUI();
     document.querySelectorAll('.card-cell.flash').forEach(el => {
         el.classList.remove('flash');
         el.classList.add('can-mark');
@@ -625,16 +1100,18 @@ socket.on('gameOver', ({ allPrizes }) => {
     });
     renderPrizesTable(gameoverTableBody, allPrizes);
     gameoverModal.classList.remove('hidden');
+    triggerEventConfettiOnce();
 });
 
 btnExitHome.addEventListener('click', () => {
     const pinToLeave = currentPin;
     const tokenToLeave = currentPlayerToken;
+    const goToEventScreen = isEventUrl();
     clearSession();
     socket.emit('leaveRoom', { pin: pinToLeave, playerToken: tokenToLeave });
     gameoverModal.classList.add('hidden');
     prizesModal.classList.add('hidden');
-    showMenuScreen(homeScreen);
+    showMenuScreen(goToEventScreen ? eventHostScreen : homeScreen);
 });
 
 btnOpenPrizesHost.addEventListener('click', () => prizesModal.classList.remove('hidden'));
@@ -646,7 +1123,8 @@ socket.on('roomClosed', (msg) => {
         isLeavingManually = false;
         return;
     }
+    const goToEventScreen = isEventUrl();
     showWinBanner(msg, 4000);
     clearSession();
-    showMenuScreen(homeScreen);
+    showMenuScreen(goToEventScreen ? eventHostScreen : homeScreen);
 });

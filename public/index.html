@@ -8,8 +8,17 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <div id="snow-layer" class="snow-layer hidden"></div>
+    <div id="confetti-layer" class="confetti-layer hidden"></div>
+    <div id="cannon-left" class="confetti-cannon cannon-left hidden">🎉</div>
+    <div id="cannon-right" class="confetti-cannon cannon-right hidden">🎉</div>
     <div id="win-banner" class="win-banner hidden"></div>
     <div id="number-banner" class="number-banner hidden"></div>
+
+    <!-- Audio per la stanza d'attesa della modalità evento -->
+    <audio id="bg-music" loop preload="auto">
+        <source src="last-christmas.mp3" type="audio/mpeg">
+    </audio>
 
     <!-- MENU PRINCIPALE / LOBBY -->
     <div id="menu-container" class="container">
@@ -18,12 +27,22 @@
             Tombola 3A
         </h1>
 
-        <!-- HOME -->
+        <!-- HOME STANDARD -->
         <div id="home-screen" class="screen">
             <input type="text" id="input-host-name" placeholder="Il tuo nome (Host)" maxlength="20" autocomplete="off">
             <button id="btn-create" class="btn highlight">Crea una Stanza</button>
             <button id="btn-join" class="btn">Entra in una Stanza</button>
             <p id="home-error" class="error"></p>
+        </div>
+
+        <!-- ACCESSO EVENTO SEGRETO (/05122026) -->
+        <div id="event-host-screen" class="screen hidden">
+            <h2>Modalità Evento</h2>
+            <p class="label">Inserisci il tuo nome per creare la stanza evento</p>
+            <input type="text" id="input-event-host-name" placeholder="Il tuo nome" maxlength="20" autocomplete="off">
+            <button id="btn-create-event" class="btn highlight">Crea Stanza Evento</button>
+            <button id="btn-join-event-player" class="btn secondary">Entra con PIN</button>
+            <p id="event-host-error" class="error"></p>
         </div>
 
         <!-- INSERIMENTO PIN -->
@@ -39,9 +58,12 @@
         <div id="player-config-screen" class="screen hidden">
             <h2>Configura Giocatore</h2>
             <input type="text" id="input-name" placeholder="Il tuo nome" maxlength="20" autocomplete="off">
-            <label for="input-cards" class="label">Numero di cartelle (1-6)</label>
-            <input type="number" id="input-cards" min="1" max="6" value="1">
-            <button id="btn-join-room" class="btn highlight">Entra nella Lobby</button>
+            <div id="cards-count-group">
+                <label for="input-cards" class="label">Numero di cartelle (1-6)</label>
+                <input type="number" id="input-cards" min="1" max="6" value="1">
+            </div>
+            <p id="event-single-card-note" class="label hidden">Modalità Evento: 1 cartella per giocatore</p>
+            <button id="btn-join-room" class="btn highlight">Entra nella Stanza</button>
             <button id="btn-back-join" class="btn text">Indietro</button>
         </div>
 
@@ -51,6 +73,21 @@
             <div id="display-pin" class="pin-badge">------</div>
             <p class="label">Giocatori connessi: <span id="player-count">0</span> / 8</p>
             <ul id="players-list"></ul>
+
+            <!-- Selezione chi ha il tabellone (solo creatore evento) -->
+            <div id="event-board-picker" class="screen hidden" style="gap: 0.5rem;">
+                <label for="select-board-holder" class="label">Chi ha il tabellone?</label>
+                <select id="select-board-holder" class="select-dark">
+                    <option value="">Nessuno (gestisci tu)</option>
+                </select>
+            </div>
+
+            <!-- Controllo audio evento nella lobby -->
+            <div id="event-audio-box" class="hidden" style="margin-top: 4px;">
+                <button id="btn-toggle-music" type="button" class="btn secondary" style="width: 100%; font-size: 0.9rem; padding: 0.6rem;">
+                    Musica: Attiva
+                </button>
+            </div>
 
             <div id="host-controls" class="screen hidden">
                 <button id="btn-start-game" class="btn highlight">Avvia Partita</button>
@@ -78,6 +115,9 @@
             </div>
         </div>
         <div id="host-board-grid" class="host-board-grid"></div>
+        <div id="event-host-cards-section" class="hidden" style="margin-top: 12px;">
+            <div id="event-host-cards-grid" class="player-cards-grid"></div>
+        </div>
     </div>
 
     <!-- SCHERMATA DI GIOCO GIOCATORE -->
@@ -93,7 +133,11 @@
             </div>
             <div class="actions-box">
                 <button id="btn-open-prizes-player" class="btn secondary">Vincite</button>
+                <button id="btn-extract-event-holder" class="btn highlight hidden">Estrai Numero</button>
             </div>
+        </div>
+        <div id="event-holder-board-section" class="hidden" style="margin-bottom: 12px;">
+            <div id="event-holder-board-grid" class="host-board-grid"></div>
         </div>
         <div id="player-cards-grid" class="player-cards-grid"></div>
     </div>
