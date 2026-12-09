@@ -177,7 +177,7 @@ const btnExtractEventHolder = document.getElementById('btn-extract-event-holder'
 const eventHolderBoardSection = document.getElementById('event-holder-board-section');
 const eventHolderBoardGrid = document.getElementById('event-holder-board-grid');
 
-// Modali e Banner
+// Avvisi e finestre
 const winBanner = document.getElementById('win-banner');
 const numberBanner = document.getElementById('number-banner');
 const prizesModal = document.getElementById('prizes-modal');
@@ -218,7 +218,7 @@ function populateRenameSelect(selectedToken = '') {
     if (lobbyPlayersCache.length === 0) {
         const opt = document.createElement('option');
         opt.value = '';
-        opt.textContent = 'Nessun giocatore connesso';
+        opt.textContent = 'Nessun giocatore connesso.';
         selectRenamePlayer.appendChild(opt);
         if (inputRenamePlayer) inputRenamePlayer.value = '';
         return;
@@ -277,7 +277,7 @@ if (btnSavePlayerName) {
         }
         if (!newName) {
             renameFeedback.style.color = '';
-            renameFeedback.textContent = 'Inserisci un nome valido (max 20 caratteri).';
+            renameFeedback.textContent = 'Inserisci un nome valido.';
             return;
         }
 
@@ -297,7 +297,7 @@ socket.on('renamePlayerResult', ({ ok, message, playerToken, newName }) => {
         return;
     }
     renameFeedback.style.color = '#10b981';
-    renameFeedback.textContent = `Nome aggiornato in "${newName}"!`;
+    renameFeedback.textContent = `Nome aggiornato in "${newName}".`;
     populateRenameSelect(playerToken);
 });
 
@@ -418,11 +418,11 @@ btnToggleMusic.addEventListener('click', () => {
     if (!bgMusic) return;
     if (musicMuted) {
         bgMusic.pause();
-        btnToggleMusic.textContent = 'Musica: Disattivata';
+        btnToggleMusic.textContent = 'Musica: disattivata';
     } else {
         bgMusic.volume = 0.35;
         bgMusic.play().catch(() => {});
-        btnToggleMusic.textContent = 'Musica: Attiva';
+        btnToggleMusic.textContent = 'Musica: attiva';
     }
 });
 
@@ -481,7 +481,7 @@ function refreshExtractButtonsUI() {
     buttons.forEach(btn => {
         if (isGameOverClient) {
             btn.disabled = true;
-            btn.textContent = 'Partita Terminata';
+            btn.textContent = 'Partita terminata';
         } else if (remSec > 0) {
             btn.disabled = true;
             btn.textContent = `Attendi ${remSec}s...`;
@@ -490,7 +490,7 @@ function refreshExtractButtonsUI() {
             btn.textContent = `Segna il ${pendingHostNumberClient} sul tabellone`;
         } else {
             btn.disabled = false;
-            btn.textContent = 'Estrai Numero';
+            btn.textContent = 'Estrai numero';
         }
     });
 }
@@ -610,7 +610,7 @@ function renderPrizesTable(tbody, allPrizes) {
         tr.innerHTML = `
             <td><strong>${key.toUpperCase()}</strong></td>
             <td>${info ? info.winner : '-'}</td>
-            <td>${info ? info.atExtraction + '° estr.' : '-'}</td>
+            <td>${info ? info.atExtraction + 'ª estr.' : '-'}</td>
         `;
         tbody.appendChild(tr);
     });
@@ -788,7 +788,8 @@ window.addEventListener('DOMContentLoaded', () => {
             socket.emit('reconnectHost', {
                 pin: currentPin,
                 hostName: currentHostName,
-                hostToken: currentHostToken
+                hostToken: currentHostToken,
+                isEventHint: isEventUrl()
             });
         } else {
             const savedToken = sessionStorage.getItem(`tombola_player_${pinParam}`);
@@ -940,7 +941,7 @@ btnJoinRoom.addEventListener('click', () => {
         : Math.min(Math.max(parseInt(inputCards.value, 10) || 1, 1), 6);
 
     if (!name) {
-        showWinBanner('Inserisci un nome valido (massimo 20 caratteri)!', 3000);
+        showWinBanner('Inserisci un nome valido.', 3000);
         return;
     }
     socket.emit('joinRoom', { pin: currentPin, name, cardsCount });
@@ -1113,12 +1114,12 @@ function handleExtractClick() {
 
     const remSec = getRemainingCooldownSeconds();
     if (remSec > 0) {
-        showWinBanner(`Attendi ${remSec}s prima di estrarre il prossimo numero!`, 2000);
+        showWinBanner(`Attendi ${remSec}s prima di estrarre il prossimo numero.`, 2000);
         return;
     }
 
     if (pendingHostNumberClient !== null) {
-        showWinBanner(`Devi prima cliccare il numero ${pendingHostNumberClient} sul tabellone!`, 3000);
+        showWinBanner(`Devi prima cliccare sul numero ${pendingHostNumberClient} sul tabellone.`, 3000);
         return;
     }
 
@@ -1131,12 +1132,12 @@ btnExtractEventHolder.addEventListener('click', handleExtractClick);
 socket.on('eventCooldownActive', (remainingMs) => {
     startEventCooldown(remainingMs);
     const remSec = Math.max(1, Math.ceil((remainingMs || 0) / 1000));
-    showWinBanner(`Attendi ${remSec}s prima della prossima estrazione!`, 2000);
+    showWinBanner(`Attendi ${remSec}s prima della prossima estrazione.`, 2000);
 });
 
 socket.on('hostMustMarkNumber', (num) => {
     setExtractButtonsState(num);
-    showWinBanner(`Devi prima cliccare il numero ${num} sul tabellone!`, 3000);
+    showWinBanner(`Devi prima cliccare sul numero ${num} sul tabellone.`, 3000);
 });
 
 socket.on('numberExtracted', ({ number, totalExtracted, cooldownMs = 0 }) => {
@@ -1192,7 +1193,7 @@ socket.on('hostNumberMarked', ({ number }) => {
 });
 
 socket.on('prizeWon', ({ winData, allPrizes }) => {
-    showWinBanner(`${winData.winner} ha fatto ${winData.prize}! (al ${winData.atExtraction}° numero)`, 5000);
+    showWinBanner(`${winData.winner} ha fatto ${winData.prize} (all'estrazione n. ${winData.atExtraction}).`, 5000);
     renderPrizesTable(prizesTableBody, allPrizes);
 });
 

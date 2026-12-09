@@ -11,6 +11,8 @@ const io = new Server(server);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const INDEX_FILE = path.resolve(PUBLIC_DIR, 'index.html');
 const EVENT_COOLDOWN_MS = 5000;
+const MAX_NAME_LENGTH = 20;
+const DISCONNECT_GRACE_MS = 4000;
 
 app.use((req, res, next) => {
     const cleanPath = req.path.replace(/\/+$/, '');
@@ -28,7 +30,6 @@ app.use((req, res, next) => {
 app.use(express.static(PUBLIC_DIR));
 
 const rooms = {};
-const MAX_NAME_LENGTH = 20;
 
 function sanitizeName(name) {
     if (typeof name !== 'string') return '';
@@ -68,7 +69,7 @@ function generateHostBoards() {
     return boards;
 }
 
-// Genera N cartelle (1-6) per un giocatore senza mai ripetere lo stesso numero tra le sue cartelle
+// Genera N cartelle (1-6) per un giocatore senza ripetere numeri tra le sue cartelle
 function generatePlayerCards(count) {
     const numCards = clampCardsCount(count);
 
@@ -245,12 +246,17 @@ function emitLobbyUpdate(room) {
     });
 }
 
+function getBoardHolderPlayer(room) {
+    if (!room.boardHolderToken) return null;
+    return room.players.find(p => p.token === room.boardHolderToken) || null;
+}
+
 io.on('connection', (socket) => {
     // 1. CREAZIONE STANZA (Standard o Evento)
     socket.on('createRoom', ({ hostName, isEvent } = {}) => {
         const cleanHostName = sanitizeName(hostName);
         if (!cleanHostName) {
-            return socket.emit('createRoomError', 'Inserisci il tuo nome (max 20 caratteri).');
+            return socket.emit('createRoomError', 'Inserisci il tuo nome (massimo 20 caratteri).');
         }
 
         const eventMode = Boolean(isEvent);
@@ -289,7 +295,7 @@ io.on('connection', (socket) => {
     });
 
     // RICONNESSIONE HOST / GESTORE EVENTO
-    socket.on('reconnectHost', ({ pin, hostName, hostToken } = {}) => {
+    socket.on('reconnectHost', ({ pin, hostName, hostToken, isEventHint } = {}) => {
         const room = rooms[pin];
         if (room) {
             if (room.disconnectTimeout) {
@@ -332,9 +338,10 @@ io.on('connection', (socket) => {
         } else {
             const cleanHostName = sanitizeName(hostName) || 'Host';
             const newHostToken = hostToken || `host-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+            const eventMode = Boolean(isEventHint);
             rooms[pin] = {
                 pin,
-                isEvent: false,
+                isEvent: eventMode,
                 hostId: socket.id,
                 hostToken: newHostToken,
                 hostName: cleanHostName,
@@ -357,7 +364,7 @@ io.on('connection', (socket) => {
                 pin,
                 hostName: cleanHostName,
                 hostToken: newHostToken,
-                isEvent: false
+                isEvent: eventMode
             });
         }
     });
@@ -416,15 +423,14 @@ io.on('connection', (socket) => {
     socket.on('checkPin', (pin) => {
         const room = rooms[pin];
         if (!room) return socket.emit('pinCheckResult', { valid: false, message: 'Stanza inesistente.' });
-        if (room.gameStarted) return socket.emit('pinCheckResult', { valid: false, message: 'La partita è già iniziata!' });
-        if (room.players.length >= 8) return socket.emit('pinCheckResult', { valid: false, message: 'Stanza piena (massimo 8 giocatori).' });
+        if (room.gameStarted) return socket.emit('pinCheckResult', { valid: false, message: 'La partita è già iniziata.' });
         socket.emit('pinCheckResult', { valid: true, pin, isEvent: room.isEvent });
     });
 
     // 3. INGRESSO GIOCATORE
     socket.on('joinRoom', ({ pin, name, cardsCount }) => {
         const room = rooms[pin];
-        if (!room || room.gameStarted || room.players.length >= 8) return;
+        if (!room || room.gameStarted) return;
 
         const cleanName = sanitizeName(name);
         if (!cleanName) return;
@@ -477,7 +483,7 @@ io.on('connection', (socket) => {
         if (!cleanName) {
             return socket.emit('renamePlayerResult', {
                 ok: false,
-                message: 'Inserisci un nome valido (max 20 caratteri).'
+                message: 'Inserisci un nome valido (massimo 20 caratteri).'
             });
         }
 
@@ -547,15 +553,12 @@ io.on('connection', (socket) => {
         });
     });
 
-    // 5. ESTRAZIONE NUMERO (Creatori stanza o assegnatario tabellone in modalità evento)
+    // 5. ESTRAZIONE NUMERO
     socket.on('extractNumber', (pin) => {
         const room = rooms[pin];
         if (!room || !room.gameStarted || room.gameOver) return;
 
-        const holderPlayer = room.boardHolderToken
-            ? room.players.find(p => p.token === room.boardHolderToken)
-            : null;
-
+        const holderPlayer = getBoardHolderPlayer(room);
         const canExtract = room.isEvent
             ? (holderPlayer ? holderPlayer.id === socket.id : room.hostId === socket.id)
             : (room.hostId === socket.id);
@@ -597,10 +600,7 @@ io.on('connection', (socket) => {
         if (!room || !room.gameStarted || room.gameOver) return;
         if (room.pendingHostNumber !== number) return;
 
-        const holderPlayer = room.boardHolderToken
-            ? room.players.find(p => p.token === room.boardHolderToken)
-            : null;
-
+        const holderPlayer = getBoardHolderPlayer(room);
         const canMarkBoard = room.isEvent
             ? (holderPlayer ? holderPlayer.id === socket.id : room.hostId === socket.id)
             : (room.hostId === socket.id);
@@ -631,7 +631,6 @@ io.on('connection', (socket) => {
         const player = room.players.find(p => p.id === socket.id);
         if (!player) return;
 
-        // Chi ha il tabellone in modalità evento non può vincere premi
         if (room.isEvent && room.boardHolderToken === player.token) return;
 
         player.markedNumbers.add(number);
@@ -644,7 +643,7 @@ io.on('connection', (socket) => {
         if (!room) return;
 
         if (room.hostId === socket.id) {
-            io.to(pin).emit('roomClosed', 'L\'Host ha terminato la partita.');
+            io.to(pin).emit('roomClosed', "L'Host ha terminato la partita.");
             delete rooms[pin];
             return;
         }
@@ -666,10 +665,10 @@ io.on('connection', (socket) => {
             if (room.hostId === socket.id) {
                 room.disconnectTimeout = setTimeout(() => {
                     if (rooms[pin]) {
-                        io.to(pin).emit('roomClosed', 'L\'Host ha chiuso la stanza.');
+                        io.to(pin).emit('roomClosed', "L'Host ha chiuso la stanza.");
                         delete rooms[pin];
                     }
-                }, 4000);
+                }, DISCONNECT_GRACE_MS);
                 break;
             }
 
@@ -686,7 +685,7 @@ io.on('connection', (socket) => {
                         currentRoom.players.splice(idx, 1);
                         emitLobbyUpdate(currentRoom);
                     }
-                }, 4000);
+                }, DISCONNECT_GRACE_MS);
                 break;
             }
         }

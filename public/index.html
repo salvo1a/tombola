@@ -20,7 +20,7 @@
         <source src="last-christmas.mp3" type="audio/mpeg">
     </audio>
 
-    <!-- MENU PRINCIPALE / LOBBY -->
+    <!-- MENU PRINCIPALE / STANZA D'ATTESA -->
     <div id="menu-container" class="container">
         <h1 style="display: flex; align-items: center; justify-content: center; gap: 12px;">
             <img src="favicon.svg" alt="Logo Tombola" width="38" height="38">
@@ -30,24 +30,24 @@
         <!-- HOME STANDARD -->
         <div id="home-screen" class="screen">
             <input type="text" id="input-host-name" placeholder="Il tuo nome (Host)" maxlength="20" autocomplete="off">
-            <button id="btn-create" class="btn highlight">Crea una Stanza</button>
-            <button id="btn-join" class="btn">Entra in una Stanza</button>
+            <button id="btn-create" class="btn highlight">Crea una stanza</button>
+            <button id="btn-join" class="btn">Entra in una stanza</button>
             <p id="home-error" class="error"></p>
         </div>
 
         <!-- ACCESSO EVENTO SEGRETO (/05122026) -->
         <div id="event-host-screen" class="screen hidden">
-            <h2>Modalità Evento</h2>
-            <p class="label">Inserisci il tuo nome per creare la stanza evento</p>
+            <h2>Modalità evento</h2>
+            <p class="label">Inserisci il tuo nome per creare la stanza evento.</p>
             <input type="text" id="input-event-host-name" placeholder="Il tuo nome" maxlength="20" autocomplete="off">
-            <button id="btn-create-event" class="btn highlight">Crea Stanza Evento</button>
+            <button id="btn-create-event" class="btn highlight">Crea stanza evento</button>
             <button id="btn-join-event-player" class="btn secondary">Entra con PIN</button>
             <p id="event-host-error" class="error"></p>
         </div>
 
         <!-- INSERIMENTO PIN -->
         <div id="join-screen" class="screen hidden">
-            <h2>Inserisci PIN Stanza</h2>
+            <h2>Inserisci PIN stanza</h2>
             <input type="text" id="input-pin" placeholder="PIN a 6 cifre" maxlength="6" autocomplete="off">
             <button id="btn-verify-pin" class="btn">Avanti</button>
             <button id="btn-back-home" class="btn text">Indietro</button>
@@ -56,22 +56,22 @@
 
         <!-- CONFIGURAZIONE GIOCATORE -->
         <div id="player-config-screen" class="screen hidden">
-            <h2>Configura Giocatore</h2>
+            <h2>Configura giocatore</h2>
             <input type="text" id="input-name" placeholder="Il tuo nome" maxlength="20" autocomplete="off">
             <div id="cards-count-group">
                 <label for="input-cards" class="label">Numero di cartelle (1-6)</label>
                 <input type="number" id="input-cards" min="1" max="6" value="1">
             </div>
-            <p id="event-single-card-note" class="label hidden">Modalità Evento: 1 cartella per giocatore</p>
-            <button id="btn-join-room" class="btn highlight">Entra nella Stanza</button>
+            <p id="event-single-card-note" class="label hidden">Modalità evento: 1 cartella per giocatore.</p>
+            <button id="btn-join-room" class="btn highlight">Entra nella stanza</button>
             <button id="btn-back-join" class="btn text">Indietro</button>
         </div>
 
-        <!-- LOBBY -->
+        <!-- STANZA D'ATTESA -->
         <div id="lobby-screen" class="screen hidden">
-            <h2>PIN Stanza</h2>
+            <h2>PIN stanza</h2>
             <div id="display-pin" class="pin-badge">------</div>
-            <p class="label">Giocatori connessi: <span id="player-count">0</span> / 8</p>
+            <p class="label">Giocatori connessi: <span id="player-count">0</span></p>
             <ul id="players-list"></ul>
 
             <!-- Selezione chi ha il tabellone (solo creatore evento) -->
@@ -85,15 +85,15 @@
                 </button>
             </div>
 
-            <!-- Controllo audio evento nella lobby -->
+            <!-- Controllo audio evento nella stanza d'attesa -->
             <div id="event-audio-box" class="hidden" style="margin-top: 4px;">
                 <button id="btn-toggle-music" type="button" class="btn secondary" style="width: 100%; font-size: 0.9rem; padding: 0.6rem;">
-                    Musica: Attiva
+                    Musica: attiva
                 </button>
             </div>
 
             <div id="host-controls" class="screen hidden">
-                <button id="btn-start-game" class="btn highlight">Avvia Partita</button>
+                <button id="btn-start-game" class="btn highlight">Avvia partita</button>
             </div>
             <div id="player-waiting" class="screen hidden">
                 <p class="label">In attesa che l'Host avvii la partita...</p>
@@ -114,7 +114,7 @@
             </div>
             <div class="actions-box">
                 <button id="btn-open-prizes-host" class="btn secondary">Vincite</button>
-                <button id="btn-extract" class="btn highlight">Estrai Numero</button>
+                <button id="btn-extract" class="btn highlight">Estrai numero</button>
             </div>
         </div>
         <div id="host-board-grid" class="host-board-grid"></div>
@@ -136,7 +136,7 @@
             </div>
             <div class="actions-box">
                 <button id="btn-open-prizes-player" class="btn secondary">Vincite</button>
-                <button id="btn-extract-event-holder" class="btn highlight hidden">Estrai Numero</button>
+                <button id="btn-extract-event-holder" class="btn highlight hidden">Estrai numero</button>
             </div>
         </div>
         <div id="event-holder-board-section" class="hidden" style="margin-bottom: 12px;">
@@ -145,29 +145,29 @@
         <div id="player-cards-grid" class="player-cards-grid"></div>
     </div>
 
-    <!-- MODALE MODIFICA NOMI GIOCATORI (SOLO MODALITÀ EVENTO) -->
+    <!-- FINESTRA MODIFICA NOMI GIOCATORI (SOLO MODALITÀ EVENTO) -->
     <div id="rename-modal" class="modal hidden">
         <div class="modal-content">
             <div class="modal-header">
-                <h2>Modifica Nomi Giocatori</h2>
+                <h2>Modifica nomi giocatori</h2>
                 <button id="btn-close-rename-modal" class="close-btn">&times;</button>
             </div>
             <div class="screen" style="gap: 0.75rem;">
                 <label for="select-rename-player" class="label">Seleziona giocatore</label>
                 <select id="select-rename-player" class="select-dark"></select>
                 <label for="input-rename-player" class="label">Nuovo nome per il gioco</label>
-                <input type="text" id="input-rename-player" placeholder="Nuovo nome (max 20 caratteri)" maxlength="20" autocomplete="off">
+                <input type="text" id="input-rename-player" placeholder="Nuovo nome (massimo 20 caratteri)" maxlength="20" autocomplete="off">
                 <p id="rename-feedback" class="error"></p>
-                <button id="btn-save-player-name" type="button" class="btn highlight">Salva Nome</button>
+                <button id="btn-save-player-name" type="button" class="btn highlight">Salva nome</button>
             </div>
         </div>
     </div>
 
-    <!-- MODALE VINCITE -->
+    <!-- FINESTRA VINCITE -->
     <div id="prizes-modal" class="modal hidden">
         <div class="modal-content">
             <div class="modal-header">
-                <h2>Riepilogo Vincite</h2>
+                <h2>Riepilogo vincite</h2>
                 <button id="btn-close-modal" class="close-btn">&times;</button>
             </div>
             <table class="prizes-table">
@@ -189,11 +189,11 @@
         </div>
     </div>
 
-    <!-- MODALE FINE PARTITA (TOMBOLA) -->
+    <!-- FINESTRA FINE PARTITA (TOMBOLA) -->
     <div id="gameover-modal" class="modal hidden">
         <div class="modal-content">
             <div class="modal-header">
-                <h2>Partita Terminata — Tombola!</h2>
+                <h2>Partita terminata — Tombola!</h2>
             </div>
             <table class="prizes-table">
                 <thead>
